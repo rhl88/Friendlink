@@ -2,39 +2,24 @@
     "id": "friendlink",
     "name": "友情链接",
     "description": "友情链接管理应用，支持链接分组、前台申请审核、点击统计",
-    "version": "1.0.3",
+    "version": "1.0.1",
     "icon": "fa fa-link",
     "author": "CmsPro",
     "require": {
         "php": ">=8.3",
         "cmspro": ">=5.0.0"
     },
-    "providers": [
-        "ServiceProvider"
-    ],
+    "providers": ["ServiceProvider"],
     "install": "Install",
     "menus": [
         {
             "title": "友情链接",
             "icon": "fa fa-link",
             "path": "/admin/friendlink",
-            "code": "admin_friendlink",
             "order": 88,
             "children": [
-                {
-                    "title": "链接管理",
-                    "icon": "fa fa-globe",
-                    "path": "/admin/friendlink/links",
-                    "code": "admin_friendlink_links",
-                    "order": 1
-                },
-                {
-                    "title": "分组管理",
-                    "icon": "fa fa-folder",
-                    "path": "/admin/friendlink/groups",
-                    "code": "admin_friendlink_groups",
-                    "order": 2
-                }
+                { "title": "链接管理", "icon": "fa fa-globe", "path": "/admin/friendlink/links", "order": 1 },
+                { "title": "分组管理", "icon": "fa fa-folder", "path": "/admin/friendlink/groups", "order": 2 }
             ]
         }
     ],
@@ -43,57 +28,17 @@
             "name": "friendlink_settings",
             "title": "友情链接",
             "items": [
-                {
-                    "name": "enable_apply",
-                    "title": "开启前台申请",
-                    "type": "switch",
-                    "value": "1"
-                },
-                {
-                    "name": "apply_need_review",
-                    "title": "申请需审核",
-                    "type": "switch",
-                    "value": "1"
-                },
-                {
-                    "name": "default_status",
-                    "title": "新链接默认状态",
-                    "type": "select",
-                    "value": "1",
-                    "options": [
-                        {
-                            "label": "启用",
-                            "value": "1"
-                        },
-                        {
-                            "label": "禁用",
-                            "value": "0"
-                        }
-                    ]
-                }
+                { "name": "enable_apply", "title": "开启前台申请", "type": "switch", "value": "1" },
+                { "name": "apply_need_review", "title": "申请需审核", "type": "switch", "value": "1" },
+                { "name": "default_status", "title": "新链接默认状态", "type": "select", "value": "1", "options": [{ "label": "启用", "value": "1" }, { "label": "禁用", "value": "0" }] }
             ]
         }
     ],
     "permissions": [
-        {
-            "code": "friendlink.manage",
-            "name": "链接管理"
-        },
-        {
-            "code": "friendlink.link.create",
-            "name": "创建链接"
-        },
-        {
-            "code": "friendlink.link.edit",
-            "name": "编辑链接"
-        },
-        {
-            "code": "friendlink.link.delete",
-            "name": "删除链接"
-        },
-        {
-            "code": "friendlink.group.manage",
-            "name": "分组管理"
-        }
-    ],    "runtime_files": []
+        { "code": "friendlink.manage", "name": "链接管理" },
+        { "code": "friendlink.link.create", "name": "创建链接" },
+        { "code": "friendlink.link.edit", "name": "编辑链接" },
+        { "code": "friendlink.link.delete", "name": "删除链接" },
+        { "code": "friendlink.group.manage", "name": "分组管理" }
+    ]
 }
