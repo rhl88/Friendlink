@@ -14,6 +14,8 @@ Route::prefix('api')->group(function () {
     Route::delete('links/batch', [FriendLinkController::class, 'linkBatchDestroy']);
     Route::delete('links/{id}', [FriendLinkController::class, 'linkDestroy']);
     Route::put('links/{id}/review', [FriendLinkController::class, 'linkReview']);
+    Route::post('links/{id}/click', [FriendLinkController::class, 'linkClick']);
+    Route::post('links/apply', [FriendLinkController::class, 'linkApply']);
 
     Route::get('groups', [FriendLinkController::class, 'groupList']);
     Route::get('groups/all', [FriendLinkController::class, 'groupAll']);

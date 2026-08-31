@@ -59,9 +59,9 @@
 | PUT | `/links/{id}` | linkUpdate | 更新链接 |
 | DELETE | `/links/batch` | linkBatchDestroy | 批量删除链接 |
 | DELETE | `/links/{id}` | linkDestroy | 删除链接 |
-| POST | `/links/{id}/review` | linkReview | 审核链接申请 |
-| POST | `/friendlink/api/links/{id}/click` | linkClick | 记录点击量（公开前台接口，无需登录，非 `/api` 前缀） |
-| POST | `/friendlink/api/links/apply` | linkApply | 前台申请链接（公开前台接口，无需登录，受 `enable_apply` 开关控制） |
+| PUT | `/links/{id}/review` | linkReview | 审核链接申请 |
+| POST | `/links/{id}/click` | linkClick | 记录点击量 |
+| POST | `/links/apply` | linkApply | 前台申请链接（集成方应通过 `FriendLinkService::applyLink()` 服务层调用，不直接暴露 HTTP 端点） |
 
 ### 分组 API（前缀 `/api`）
 
@@ -197,7 +197,7 @@
 
 | 版本 | 日期 | 变更内容 |
 |------|------|----------|
-| 1.0.3 | 2026-08-31 | 链接申请与点击统计调整为公开前台 API（无需管理员登录），路径 `/friendlink/api/links/apply` 与 `/friendlink/api/links/{id}/click`（不挂 admin 前缀，避免后台形态误用）：`ServiceProvider` 新增 `registerPublicApiRoutes()`，公开路由先于后台路由组注册避免同 URI 被 `auth:admin` 组抢先匹配，服务论坛等第三方应用前台集成调用 |
+| 1.0.3 | 2026-08-31 | 论坛前台集成方案调整：子域名部署下应用全局路由会被绑定域名 catch-all 兜底路由拦截（404），故不再暴露公开 HTTP 申请端点，改为论坛应用自身端点 `POST /api/forum/friendlink/apply` 内部调用 `FriendLinkService::applyLink()`（符合扩展指南「Service 层调用」原则），`ServiceProvider` 撤销公开路由注册、申请/点击接口回归 `auth:admin` 后台路由组 |
 | 1.0.2 | 2026-08-13 | 前台展示页与申请入口完善 |
 | 1.1 | 2026-05-30 | 新增前台申请功能、UI 美化、独立展示页面 |
 | 1.0 | 2026-05-30 | 初始版本 |
