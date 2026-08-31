@@ -1,6 +1,6 @@
 # CmsPro-友情链接-特性清单
 
-> 版本：1.0.0 | 更新日期：2026-08-13
+> 版本：1.0.1 | 更新日期：2026-08-31
 > 应用版本：1.0.2 | 应用 ID：friendlink
 
 ---
@@ -60,8 +60,8 @@
 | DELETE | `/links/batch` | linkBatchDestroy | 批量删除链接 |
 | DELETE | `/links/{id}` | linkDestroy | 删除链接 |
 | PUT | `/links/{id}/review` | linkReview | 审核链接申请 |
-| POST | `/links/{id}/click` | linkClick | 记录点击量 |
-| POST | `/links/apply` | linkApply | 前台申请链接 |
+| POST | `/links/{id}/click` | linkClick | 记录点击量（公开接口，无需管理员登录） |
+| POST | `/links/apply` | linkApply | 前台申请链接（公开接口，无需管理员登录，受 `enable_apply` 开关控制） |
 
 ### 分组 API（前缀 `/api`）
 
@@ -197,6 +197,7 @@
 
 | 版本 | 日期 | 变更内容 |
 |------|------|----------|
-| 1.0.2 | 2026-08-13 | 当前版本 |
+| 1.0.3 | 2026-08-31 | 链接申请与点击统计接口调整为公开 API（无需管理员登录）：`ServiceProvider` 新增 `registerPublicApiRoutes()`，公开路由先于后台路由组注册避免同 URI 被 `auth:admin` 组抢先匹配，服务论坛等第三方应用前台集成调用 |
+| 1.0.2 | 2026-08-13 | 前台展示页与申请入口完善 |
 | 1.1 | 2026-05-30 | 新增前台申请功能、UI 美化、独立展示页面 |
 | 1.0 | 2026-05-30 | 初始版本 |
