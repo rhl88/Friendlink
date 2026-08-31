@@ -59,9 +59,9 @@
 | PUT | `/links/{id}` | linkUpdate | 更新链接 |
 | DELETE | `/links/batch` | linkBatchDestroy | 批量删除链接 |
 | DELETE | `/links/{id}` | linkDestroy | 删除链接 |
-| PUT | `/links/{id}/review` | linkReview | 审核链接申请 |
-| POST | `/links/{id}/click` | linkClick | 记录点击量（公开接口，无需管理员登录） |
-| POST | `/links/apply` | linkApply | 前台申请链接（公开接口，无需管理员登录，受 `enable_apply` 开关控制） |
+| POST | `/links/{id}/review` | linkReview | 审核链接申请 |
+| POST | `/friendlink/api/links/{id}/click` | linkClick | 记录点击量（公开前台接口，无需登录，非 `/api` 前缀） |
+| POST | `/friendlink/api/links/apply` | linkApply | 前台申请链接（公开前台接口，无需登录，受 `enable_apply` 开关控制） |
 
 ### 分组 API（前缀 `/api`）
 
@@ -197,7 +197,7 @@
 
 | 版本 | 日期 | 变更内容 |
 |------|------|----------|
-| 1.0.3 | 2026-08-31 | 链接申请与点击统计接口调整为公开 API（无需管理员登录）：`ServiceProvider` 新增 `registerPublicApiRoutes()`，公开路由先于后台路由组注册避免同 URI 被 `auth:admin` 组抢先匹配，服务论坛等第三方应用前台集成调用 |
+| 1.0.3 | 2026-08-31 | 链接申请与点击统计调整为公开前台 API（无需管理员登录），路径 `/friendlink/api/links/apply` 与 `/friendlink/api/links/{id}/click`（不挂 admin 前缀，避免后台形态误用）：`ServiceProvider` 新增 `registerPublicApiRoutes()`，公开路由先于后台路由组注册避免同 URI 被 `auth:admin` 组抢先匹配，服务论坛等第三方应用前台集成调用 |
 | 1.0.2 | 2026-08-13 | 前台展示页与申请入口完善 |
 | 1.1 | 2026-05-30 | 新增前台申请功能、UI 美化、独立展示页面 |
 | 1.0 | 2026-05-30 | 初始版本 |
