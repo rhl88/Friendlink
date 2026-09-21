@@ -2,6 +2,7 @@
 
 namespace App\Apps\Friendlink;
 
+use App\Services\HookManager;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider as BaseServiceProvider;
 
@@ -19,6 +20,7 @@ class ServiceProvider extends BaseServiceProvider
     {
         $this->registerRoutes();
         $this->loadViews();
+        $this->registerHooks();
     }
 
     protected function registerRoutes(): void
@@ -35,5 +37,16 @@ class ServiceProvider extends BaseServiceProvider
             base_path('app/Apps/Friendlink/Views'),
             'friendlink'
         );
+    }
+
+    protected function registerHooks(): void
+    {
+        try {
+            $hooks = $this->app->make(HookManager::class);
+            $hooksInstance = new Hooks();
+            $hooksInstance->register($hooks);
+        } catch (\Throwable $e) {
+            // 钩子注册失败不影响应用启动
+        }
     }
 }
