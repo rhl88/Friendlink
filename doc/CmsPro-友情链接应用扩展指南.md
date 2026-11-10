@@ -1,7 +1,7 @@
 # CmsPro 友情链接应用扩展指南
 
-> 版本：1.3 | 更新日期：2026-11-10
-> 适用应用：Friendlink v1.0.3+
+> 版本：1.4 | 更新日期：2026-11-10
+> 适用应用：Friendlink v1.0.5+
 
 ---
 
@@ -160,10 +160,11 @@ public function applyLink(array $data): array
 | contact_email | string | 否 | 联系邮箱 |
 
 **行为说明**：
-- 根据 `config('apps.friendlink.apply_need_review')` 配置决定是否需要审核
+- 根据 `friendlink_config_bool('apply_need_review')` 配置决定是否需要审核
 - 如需审核，创建时 `status=0`，`apply_status='apply'`
 - 如无需审核，创建时 `status=default_status`，`apply_status='approved'`
-- 前置检查 `config('apps.friendlink.enable_apply')` 是否开启前台申请功能
+- 前置检查 `friendlink_config_bool('enable_apply')` 是否开启前台申请功能
+- 前置检查 `friendlink_config_bool('apply_detect_link')`（默认关闭）：开启时先 GET 目标站页面（`inspectUrl()`，复用批量检测的 SSRF 防护，超时压缩为 10 秒），页面超链接中不含本站主域名、或目标站抓取失败/异常时直接拒绝（错误码 50007），申请不入库
 
 ---
 
@@ -484,6 +485,7 @@ Friendlink 应用的默认配置位于 `app/Apps/Friendlink/Config/friendlink.ph
 |--------|------|--------|------|
 | enable_apply | bool | true | 是否开启前台申请功能 |
 | apply_need_review | bool | true | 申请是否需要后台审核 |
+| apply_detect_link | bool | false | 申请检测本站链接：提交申请先 GET 目标站校验是否已回链本站，未回链或抓取失败拒绝入库 |
 | default_status | int | 1 | 无需审核时的默认状态（0-禁用 1-启用） |
 | site_name | string | 空 | 邮件模板 `{{site_name}}` 的取值，空则回退系统应用名 |
 | mail_audit_approved | bool | false | 审核通过时自动向联系邮箱发信 |
@@ -825,6 +827,7 @@ public function apply(Request $request)
 | 配置项 | 行为 |
 |--------|------|
 | `enable_apply = false` | 返回错误"未开启前台申请功能" |
+| `apply_detect_link = true` | 先 GET 目标站校验是否已回链本站，未回链或抓取失败直接拒绝（错误码 50007），不入库 |
 | `apply_need_review = true` | 创建链接时 `status=0, apply_status='apply'`，需后台审核 |
 | `apply_need_review = false` | 创建链接时 `status=1, apply_status='approved'`，直接启用 |
 
@@ -893,6 +896,7 @@ return [
 
 | 版本 | 日期 | 说明 |
 |------|------|------|
+| 1.4 | 2026-11-10 | `applyLink()` 新增申请检测前置校验说明：`apply_detect_link` 开启时先 GET 目标站校验是否已回链本站（复用 `inspectUrl()` 与 SSRF 防护），配置表与业务规则表同步补充 |
 | 1.3 | 2026-11-10 | 新增邮件通知接口章节（`FriendLinkMailService` 可用性探测/幂等建模板/按场景发送、模板编码常量与变量表）、通知中心待办契约与申请状态常量表、Logo 上传接口约定；配置读取统一改为 helper（`friendlink_config()`），并标注 `config('apps.friendlink.*')` 无法读到后台保存值的问题 |
 | 1.2 | 2026-08-12 | 文档审查更新：补充 `batchDestroyLinks()` 批量删除接口说明；统一文档头部版本号 |
 | 1.1 | 2026-05-30 | 新增前台申请功能、UI美化、独立展示页面 |

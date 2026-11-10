@@ -62,7 +62,21 @@
                                 </div>
                             </div>
                             <div class="layui-form-item">
-                                <label class="layui-form-label">新链接默认状态</label>
+                                <label class="layui-form-label">申请检测</label>
+                                <div class="layui-input-block" style="padding-top:9px;">
+                                    <input type="checkbox" name="apply_detect_link" lay-skin="switch" lay-text="开启|关闭" lay-filter="applyDetect">
+                                    <div class="item-tips">
+                                        开启后提交申请时先 GET 抓取目标站页面，确认页面中<strong>已存在指向本站的链接</strong>才允许提交。
+                                    </div>
+                                    <div class="item-tips" style="color:#d25f00;" id="applyDetectTip" hidden>
+                                        <i class="fa fa-exclamation-triangle"></i>
+                                        抓取目标站会带来 3~6 秒等待；对方站点无法访问、访问超时或未找到本站链接时，申请会被直接拒绝。
+                                        适用于要求「先加本站链接再申请」的友链策略。
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="layui-form-item">
+                                <label class="layui-form-label">新链接默认</label>
                                 <div class="layui-input-block">
                                     <div style="width:180px;">
                                         <select name="default_status">
@@ -153,7 +167,16 @@ layui.use(['form', 'layer', 'jquery', 'element'], function () {
     });
 
     // switch 类型的配置键：未勾选时浏览器不提交，提交前需显式转 '1'/'0'
-    var switchFields = ['enable_apply', 'apply_need_review', 'mail_audit_approved', 'mail_audit_rejected'];
+    var switchFields = ['enable_apply', 'apply_need_review', 'apply_detect_link', 'mail_audit_approved', 'mail_audit_rejected'];
+
+    // 申请检测开关：开启时展开风险提示，让管理员清楚会有抓取等待与拒绝行为
+    function toggleApplyDetectTip(checked) {
+        $('#applyDetectTip').prop('hidden', !checked);
+    }
+
+    form.on('switch(applyDetect)', function (data) {
+        toggleApplyDetectTip(data.elem.checked);
+    });
 
     // ── 读取当前配置并回填 ──
     function loadSettings() {
@@ -174,6 +197,9 @@ layui.use(['form', 'layer', 'jquery', 'element'], function () {
             });
 
             form.render();
+
+            // 回填后同步检测开关的风险提示
+            toggleApplyDetectTip(data.apply_detect_link === '1');
 
             // 邮件环境提示：SMTP邮箱 未启用时提前告知，避免开开关后才发现发不出去
             var tip = $('#envTip');

@@ -49,6 +49,7 @@ class SettingController extends Controller
         // 基础设置
         'enable_apply',
         'apply_need_review',
+        'apply_detect_link',
         'default_status',
         // 邮件通知设置
         'site_name',
@@ -62,6 +63,7 @@ class SettingController extends Controller
     private const SWITCH_KEYS = [
         'enable_apply',
         'apply_need_review',
+        'apply_detect_link',
         'mail_audit_approved',
         'mail_audit_rejected',
     ];
@@ -118,6 +120,7 @@ class SettingController extends Controller
         $validated = $request->validate([
             'enable_apply' => 'nullable',
             'apply_need_review' => 'nullable',
+            'apply_detect_link' => 'nullable',
             'default_status' => 'required|in:0,1',
             'site_name' => 'nullable|string|max:100',
             'mail_audit_approved' => 'nullable',

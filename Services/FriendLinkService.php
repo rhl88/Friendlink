@@ -21,6 +21,19 @@ class FriendLinkService
     /** 检测并发数 */
     private const DETECT_CONCURRENCY = 15;
 
+    /**
+     * 前台申请检测总超时（秒）
+     *
+     * 比后台批量检测更短：该检测在申请人提交表单的同步请求内完成，
+     * 超时过长会让申请人以为页面卡死；超时即判定为未通过，由后端拒绝入库。
+     */
+    private const APPLY_TIMEOUT = 6;
+
+    /**
+     * 前台申请检测连接超时（秒）
+     */
+    private const APPLY_CONNECT_TIMEOUT = 3;
+
     protected FriendLinkMailService $mailService;
 
     public function __construct(FriendLinkMailService $mailService)
@@ -254,6 +267,22 @@ class FriendLinkService
             ? (int) friendlink_config('default_status', 1)
             : (int) config('apps.friendlink.default_status', 1);
 
+        // 申请检测：开启后先 GET 目标站 HTML，确认其中含本站链接才允许入库
+        $detectEnabled = function_exists('friendlink_config_bool')
+            ? friendlink_config_bool('apply_detect_link', false)
+            : false;
+
+        if ($detectEnabled) {
+            $inspect = $this->inspectUrl((string) $data['url']);
+
+            if (! $inspect['passed']) {
+                return ApiResponse::error(
+                    50007,
+                    $this->buildDetectRejectMessage($inspect)
+                );
+            }
+        }
+
         $linkData = [
             'group_id' => $data['group_id'] ?? null,
             'title' => $data['title'],
@@ -269,6 +298,44 @@ class FriendLinkService
         $link = FriendLink::create($linkData);
 
         return ApiResponse::success($link, $needReview ? '申请已提交，等待审核' : '申请成功');
+    }
+
+    /**
+     * 组装申请检测未通过的提示文案
+     *
+     * 面向前台申请人，需要说清「为什么被拒」与「怎么改」，
+     * 因此把技术性判定结果翻译成可操作的指引，而不是直接抛出内部错误串。
+     *
+     * @param array{passed:bool,message:string,main_domain:string} $inspect 检测结果
+     */
+    protected function buildDetectRejectMessage(array $inspect): string
+    {
+        $domain = $inspect['main_domain'] ?? '';
+        $reason = $inspect['message'] ?? '';
+
+        // 地址格式/协议/内网类问题：检测尚未真正发起，直接给原始原因更准确
+        $precheckMessages = [
+            '网站地址格式不正确',
+            '仅支持 http/https 协议',
+            '目标为内网或保留地址，已拒绝检测',
+            '未获取到本站主域名，请先在系统配置中设置主域名',
+        ];
+
+        if (in_array($reason, $precheckMessages, true)) {
+            return '申请检测未通过：' . $reason;
+        }
+
+        if (str_contains($reason, '访问失败')) {
+            return '申请检测未通过：无法访问您提交的网站，请确认网站可正常打开后重新提交';
+        }
+
+        if (str_contains($reason, '访问异常：HTTP')) {
+            return '申请检测未通过：您提交的网站返回异常状态（' . $reason . '），请确认网站可正常打开后重新提交';
+        }
+
+        return '申请检测未通过：未在您提交的网站页面中找到指向本站'
+            . ($domain !== '' ? '（' . $domain . '）' : '')
+            . '的链接。请先在贵站添加本站友情链接后再提交申请';
     }
 
     public function getGroups(array $params = []): array
@@ -515,17 +582,17 @@ class FriendLinkService
      * @param array<int, string> $targets 键为链接ID，值为目标地址
      * @return array<int, mixed> 键为链接ID，值为响应对象或异常对象
      */
-    private function requestPages(array $targets): array
+    private function requestPages(array $targets, int $timeout = self::DETECT_TIMEOUT, int $connectTimeout = self::DETECT_CONNECT_TIMEOUT): array
     {
         if (empty($targets)) {
             return [];
         }
 
-        return Http::pool(function (Pool $pool) use ($targets) {
+        return Http::pool(function (Pool $pool) use ($targets, $timeout, $connectTimeout) {
             foreach ($targets as $id => $url) {
                 $pool->as((string) $id)
-                    ->timeout(self::DETECT_TIMEOUT)
-                    ->connectTimeout(self::DETECT_CONNECT_TIMEOUT)
+                    ->timeout($timeout)
+                    ->connectTimeout($connectTimeout)
                     ->withHeaders([
                         'User-Agent' => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
                             . '(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
@@ -542,37 +609,85 @@ class FriendLinkService
      */
     private function buildDetectItem(FriendLink $link, ?string $error, mixed $response, string $mainHost): array
     {
-        $item = [
+        $result = $this->evaluateResponse($error, $response, (string) $link->url, $mainHost);
+
+        return [
             'id' => $link->id,
             'title' => $link->title,
             'url' => $link->url,
-            'passed' => false,
-            'message' => '',
+            'passed' => $result['passed'],
+            'message' => $result['message'],
         ];
+    }
 
+    /**
+     * 根据抓取结果判定是否已回链本站
+     *
+     * 批量检测（后台「检测」按钮）与单条检测（前台申请提交前校验）共用此判定，
+     * 保证两处口径一致：只有页面 HTML 的超链接中确实出现本站主域名才算通过。
+     *
+     * @param string|null $error     地址预校验阶段的错误原因，非空时不发起判定
+     * @param mixed       $response  响应对象或请求异常对象
+     * @param string      $pageUrl   被检测页面地址（用于解析相对/协议相对链接）
+     * @param string      $mainHost  本站主域名（已去 www、小写）
+     * @return array{passed:bool,message:string}
+     */
+    private function evaluateResponse(?string $error, mixed $response, string $pageUrl, string $mainHost): array
+    {
         if ($error !== null) {
-            $item['message'] = $error;
-            return $item;
+            return ['passed' => false, 'message' => $error];
         }
 
         if ($response instanceof \Throwable) {
-            $item['message'] = '访问失败：' . mb_substr($response->getMessage(), 0, 120);
-            return $item;
+            return ['passed' => false, 'message' => '访问失败：' . mb_substr($response->getMessage(), 0, 120)];
         }
 
         if (!$response || !$response->successful()) {
-            $item['message'] = '访问异常：HTTP ' . ($response ? $response->status() : '无响应');
-            return $item;
+            return ['passed' => false, 'message' => '访问异常：HTTP ' . ($response ? $response->status() : '无响应')];
         }
 
-        if ($this->containsMainHost($response->body(), (string) $link->url, $mainHost)) {
-            $item['passed'] = true;
-            $item['message'] = '已找到本站链接';
-            return $item;
+        if ($this->containsMainHost($response->body(), $pageUrl, $mainHost)) {
+            return ['passed' => true, 'message' => '已找到本站链接'];
         }
 
-        $item['message'] = '未在页面源码中找到本站主域名链接';
-        return $item;
+        return ['passed' => false, 'message' => '未在页面源码中找到本站主域名链接'];
+    }
+
+    /**
+     * 检测单个地址是否已回链本站（前台申请提交前校验）
+     *
+     * 复用批量检测的 SSRF 防护与 HTML 链接解析，仅把超时压短：
+     * 该检测发生在申请人提交表单的同步请求里，不能让申请人等太久。
+     *
+     * @return array{passed:bool,message:string,main_domain:string}
+     */
+    public function inspectUrl(string $url): array
+    {
+        $mainHost = $this->resolveMainHost();
+
+        if ($mainHost === null) {
+            return [
+                'passed' => false,
+                'message' => '未获取到本站主域名，请先在系统配置中设置主域名',
+                'main_domain' => '',
+            ];
+        }
+
+        $error = $this->validateTargetUrl($url);
+        $response = null;
+
+        if ($error === '') {
+            $responses = $this->requestPages([0 => $url], self::APPLY_TIMEOUT, self::APPLY_CONNECT_TIMEOUT);
+            $response = $responses[0] ?? null;
+        }
+
+        $result = $this->evaluateResponse($error !== '' ? $error : null, $response, $url, $mainHost);
+
+        return [
+            'passed' => $result['passed'],
+            'message' => $result['message'],
+            'main_domain' => $mainHost,
+        ];
     }
 
     /**
