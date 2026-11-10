@@ -71,20 +71,22 @@ class NotificationTodoTest extends BaseTestCase
     {
         $this->actingAs(AdminUser::query()->where('username', 'admin')->firstOrFail(), 'admin');
 
+        // 待审核申请必须用 'apply'：这是前台 applyLink() 实际写入的状态值，
+        // 历史钩子误写成 'pending' 导致待办恒为 0，本断言用于锁定该口径
         FriendLink::create([
             'title' => '待审核友链',
             'url' => 'https://example.com/pending',
             'status' => 1,
-            'apply_status' => 'pending',
+            'apply_status' => FriendLink::APPLY_PENDING,
         ]);
 
-        // 已通过友链不计入待审核：若钩子闭包误删 where('apply_status', 'pending')，
+        // 已通过友链不计入待审核：若钩子闭包误删 where('apply_status', ...)，
         // 全表计数将变为 2，下方 count=1 断言即失败（保证测试判别力）
         FriendLink::create([
             'title' => '已通过友链',
             'url' => 'https://example.com/approved',
             'status' => 1,
-            'apply_status' => 'approved',
+            'apply_status' => FriendLink::APPLY_APPROVED,
         ]);
 
         $todos = app(NotificationService::class)->todos();
@@ -95,5 +97,28 @@ class NotificationTodoTest extends BaseTestCase
         $this->assertSame(1, $entry['count']);
         $this->assertSame('/admin/friendlink/links', $entry['link']);
         $this->assertSame('friendlink.manage', $entry['permission_code']);
+    }
+
+    /**
+     * 历史遗留的 'pending' 状态值不再被计入待办
+     *
+     * 老数据里可能存在 apply_status='pending' 的记录（旧版本文档曾如此描述），
+     * 它们既不会出现在前台，也无法被审核流程处理，不应干扰待办计数。
+     */
+    public function test_legacy_pending_value_not_counted(): void
+    {
+        $this->actingAs(AdminUser::query()->where('username', 'admin')->firstOrFail(), 'admin');
+
+        FriendLink::create([
+            'title' => '历史脏数据',
+            'url' => 'https://example.com/legacy',
+            'status' => 1,
+            'apply_status' => 'pending',
+        ]);
+
+        $entry = collect(app(NotificationService::class)->todos())
+            ->firstWhere('key', 'friendlink.apply.pending');
+
+        $this->assertNull($entry, '历史 pending 值不应计入待审核待办');
     }
 }

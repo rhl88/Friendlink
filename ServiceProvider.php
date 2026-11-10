@@ -8,10 +8,22 @@ use Illuminate\Support\ServiceProvider as BaseServiceProvider;
 
 class ServiceProvider extends BaseServiceProvider
 {
+    /**
+     * 应用根目录相对路径
+     */
+    private const APP_PATH = 'app/Apps/Friendlink';
+
     public function register(): void
     {
+        // 加载应用级辅助函数（friendlink_config / friendlink_config_bool 等）
+        // require_once 保证多次注册幂等，函数内部亦有 function_exists 双保险
+        $helpers = base_path(self::APP_PATH . '/helpers.php');
+        if (file_exists($helpers)) {
+            require_once $helpers;
+        }
+
         $this->mergeConfigFrom(
-            base_path('app/Apps/Friendlink/Config/friendlink.php'),
+            base_path(self::APP_PATH . '/Config/friendlink.php'),
             'apps.friendlink'
         );
     }

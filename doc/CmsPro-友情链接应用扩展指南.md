@@ -1,7 +1,7 @@
 # CmsPro 友情链接应用扩展指南
 
-> 版本：1.2 | 更新日期：2026-08-12
-> 适用应用：Friendlink v1.0.0+
+> 版本：1.3 | 更新日期：2026-11-10
+> 适用应用：Friendlink v1.0.3+
 
 ---
 
@@ -34,7 +34,7 @@ public function getLinks(array $params): array
 | keyword | string | 否 | 搜索关键词（匹配标题或URL） |
 | group_id | int | 否 | 分组ID筛选 |
 | status | int | 否 | 状态筛选（0-禁用 1-启用） |
-| apply_status | string | 否 | 申请状态筛选（pending/approved/rejected） |
+| apply_status | string | 否 | 申请状态筛选（apply/approved/rejected/none） |
 | per_page | int | 否 | 每页数量，默认15 |
 
 **返回值**：分页数据集，包含链接信息及关联分组数据。
@@ -109,6 +109,32 @@ public function reviewLink(int $id, array $data): array
 | data.apply_note | string | 否 | 拒绝原因说明 |
 
 **前置条件**：链接的 `apply_status` 必须为 `apply` 或 `rejected`。
+
+#### detectLinks() — 批量检测链接是否回链本站
+
+```php
+public function detectLinks(array $ids = []): array
+```
+
+| 参数 | 类型 | 必填 | 说明 |
+|------|------|------|------|
+| ids | array | 否 | 链接ID数组；为空时检测全部链接 |
+
+**行为说明**：
+- 本站主域名优先取 `config_items` 表 `code='main_domain'` 且 `status=1` 的配置值，取不到时回退 `config('app.url')` 的主机名；比较时统一小写并忽略 `www.` 前缀
+- 仅允许 `http` / `https` 地址，解析到内网或保留地址时拒绝发起请求，防范 SSRF
+- 使用 `Http::pool` 并发抓取（15 并发、总超时 8 秒、连接超时 4 秒），不落库，仅返回检测结果
+- 判定规则：页面源码中存在指向本站主域名的 `<a href>` 即为通过
+
+**返回结构**（`ApiResponse::success()` 包裹）：
+
+| 字段 | 类型 | 说明 |
+|------|------|------|
+| main_domain | string | 本次检测使用的主域名 |
+| total | int | 参与检测的链接总数 |
+| passed | int | 已回链本站的链接数 |
+| failed | int | 未回链或检测失败的链接数 |
+| items | array | 仅包含未通过的链接明细（`id`、`title`、`url`、`passed`、`message`） |
 
 #### incrementClicks() — 记录点击量
 
@@ -452,20 +478,143 @@ class PartnerService
 
 ## 五、配置项说明
 
-Friendlink 应用的配置文件位于 `app/Apps/Friendlink/Config/friendlink.php`：
+Friendlink 应用的默认配置位于 `app/Apps/Friendlink/Config/friendlink.php`，后台可在「友情链接 → 应用设置」中覆盖：
 
 | 配置项 | 类型 | 默认值 | 说明 |
 |--------|------|--------|------|
 | enable_apply | bool | true | 是否开启前台申请功能 |
 | apply_need_review | bool | true | 申请是否需要后台审核 |
 | default_status | int | 1 | 无需审核时的默认状态（0-禁用 1-启用） |
+| site_name | string | 空 | 邮件模板 `{{site_name}}` 的取值，空则回退系统应用名 |
+| mail_audit_approved | bool | false | 审核通过时自动向联系邮箱发信 |
+| mail_audit_rejected | bool | false | 审核拒绝时自动向联系邮箱发信 |
 
-**读取配置**：
+**读取配置（推荐）**：
 
 ```php
-$enableApply = config('apps.friendlink.enable_apply'); // true/false
-$needReview = config('apps.friendlink.apply_need_review'); // true/false
+// 数据库 config_items 优先，回退 Config/friendlink.php；自带缓存，后台保存后立即失效
+$enableApply = friendlink_config_bool('enable_apply', true);
+$needReview  = friendlink_config_bool('apply_need_review', true);
+$defaultStatus = (int) friendlink_config('default_status', 1);
 ```
+
+> ⚠️ **不要再用 `config('apps.friendlink.xxx')` 读取业务配置**：该方式只能拿到 `Config/friendlink.php` 的静态默认值，后台设置页保存的值不会生效（历史遗留问题，已在 1.0.3 统一为 helper 读取）。
+
+**清理配置缓存**（自定义设置页保存后需调用）：
+
+```php
+friendlink_forget_config_cache(['enable_apply', 'apply_need_review']);
+```
+
+---
+
+## 五之一、邮件通知接口（集成方调用）
+
+`App\Apps\Friendlink\Services\FriendLinkMailService` 对外提供三类能力，邮件实际由 SMTP邮箱 应用发送，Friendlink 不直接操作 SMTP 连接。
+
+### 5.1.1 可用性探测
+
+```php
+$mailer = app(\App\Apps\Friendlink\Services\FriendLinkMailService::class);
+
+// SMTP邮箱 是否已安装且启用
+if (! $mailer->smtpmailAvailable()) {
+    // 降级：不发信，仅在后台提示
+}
+```
+
+### 5.1.2 幂等创建模板
+
+```php
+// 已存在的模板一律跳过，不覆盖用户在 SMTP邮箱 中编辑过的内容
+$created = $mailer->ensureTemplates(); // 返回本次实际创建的模板编码数组
+```
+
+### 5.1.3 按场景发送
+
+```php
+use App\Apps\Friendlink\Models\FriendLink;
+
+$link = FriendLink::findOrFail($id);
+
+// 场景：approved（审核通过）/ rejected（审核未通过）/ invalid（链接失效）
+$result = $mailer->sendByScene('approved', $link);
+
+if (! $result['success']) {
+    // 失败不抛异常，直接读 message 展示
+    // 典型原因：未配置联系邮箱、SMTP邮箱未启用、无可用发信账号
+    echo $result['message'];
+}
+```
+
+| 返回键 | 类型 | 说明 |
+|--------|------|------|
+| success | bool | 是否发送成功 |
+| message | string | 成功提示或失败原因（可直接展示给管理员） |
+| record_id | int | SMTP邮箱 发送记录 ID，可用于在「发送日志」中追溯 |
+
+### 5.1.4 模板编码常量
+
+```php
+use App\Apps\Friendlink\Services\FriendLinkMailService;
+
+FriendLinkMailService::TPL_APPROVED; // friendlink_audit_approved
+FriendLinkMailService::TPL_REJECTED; // friendlink_audit_rejected
+FriendLinkMailService::TPL_INVALID;  // friendlink_link_invalid
+```
+
+### 5.1.5 模板变量
+
+| 变量 | 说明 |
+|------|------|
+| site_name | 站点名称 |
+| link_title | 网站名称 |
+| link_url | 网站地址 |
+| link_logo | Logo URL |
+| link_description | 网站描述 |
+| apply_note | 审核备注 |
+| reason | 失败/失效原因 |
+| contact_email | 收件邮箱 |
+| year / date / datetime | 内置变量，由 TemplateRenderer 自动注入 |
+
+> 渲染规则来自 SMTP邮箱 的 `TemplateRenderer`：`{{var}}` 转义输出，`{{{var}}}` 原样输出（可信 HTML）。
+
+---
+
+## 五之二、通知中心待办
+
+本应用注册 `admin.notifications.todos` 钩子，条目契约如下：
+
+| 字段 | 值 |
+|------|-----|
+| key | `friendlink.apply.pending` |
+| title | 友链申请待审核 |
+| count | `FriendLink::where('apply_status', FriendLink::APPLY_PENDING)->count()` |
+| link | `/admin/friendlink/links` |
+| permission_code | `friendlink.manage` |
+
+**申请状态取值以常量为准**（`app_friendlink_links.apply_status`）：
+
+| 常量 | 值 | 含义 |
+|------|-----|------|
+| `FriendLink::APPLY_NONE` | `none` | 后台添加，非前台申请 |
+| `FriendLink::APPLY_PENDING` | `apply` | 待审核 |
+| `FriendLink::APPLY_APPROVED` | `approved` | 审核通过 |
+| `FriendLink::APPLY_REJECTED` | `rejected` | 已拒绝 |
+
+> ⚠️ 历史文档曾把待审核写成 `pending`，该值是错误口径；`apply` 才是前台 `applyLink()` 实际写入并被审核流程识别的值。集成方查询待审核数据时务必使用 `FriendLink::APPLY_PENDING`。
+
+---
+
+## 五之三、Logo 上传接口
+
+后台页面使用 `POST /admin/friendlink/api/links/logo`（multipart，字段名 `file`）上传 Logo。集成方如需复用该能力，建议直接调用控制器方法或复用同一存储约定，无需另建接口：
+
+- 允许扩展名：`jpg / jpeg / png / gif / bmp / webp / svg`
+- 单文件上限：2MB
+- 存储位置：`public/uploads/friendlink/logo/{Y/m/d}/`，磁盘 `public_uploads`
+- 数据库 `logo` 字段存相对 URL：`/uploads/friendlink/logo/...`
+- SVG 安全校验：必须含 `<svg>`，且不含 `<script>`、事件属性（`on*=`）、`javascript:` 协议
 
 ---
 
@@ -539,6 +688,8 @@ Redis::incr("friendlink:clicks:{$linkId}");
 | 当前状态不允许审核（错误码50007） | apply_status 不符合条件 | 检查链接当前状态后再操作 |
 | 分组编码已存在（错误码50005） | code 重复 | 提示用户更换编码 |
 | 未开启前台申请功能 | enable_apply=false | 提示用户该功能暂未开放 |
+| 未获取到本站主域名（错误码50007） | 检测时 `main_domain` 配置为空且 `app.url` 无法解析 | 先在系统配置中设置主域名后重新检测 |
+| 没有可检测的链接（错误码50007） | 检测范围为空（无链接或 `ids` 均不存在） | 确认链接数据或勾选项后重试 |
 | 该分组下存在链接 | 删除非空分组 | 先迁移或删除分组下的链接 |
 
 ---
@@ -578,7 +729,7 @@ Redis::incr("friendlink:clicks:{$linkId}");
 | sort | int | 排序值，越小越靠前 |
 | clicks | int | 点击量统计 |
 | status | tinyint | 状态：0-禁用 1-启用 |
-| apply_status | varchar(20) | 申请状态：none/pending/approved/rejected |
+| apply_status | varchar(20) | 申请状态：none/apply/approved/rejected |
 | apply_note | varchar(255) | 申请备注/拒绝原因 |
 | create_time | timestamp | 创建时间 |
 | update_time | timestamp | 更新时间 |
@@ -742,6 +893,7 @@ return [
 
 | 版本 | 日期 | 说明 |
 |------|------|------|
-| 1.0 | 2026-05-30 | 初始版本，包含完整的扩展接口文档和使用示例 |
-| 1.1 | 2026-05-30 | 新增前台申请功能、UI美化、独立展示页面 |
+| 1.3 | 2026-11-10 | 新增邮件通知接口章节（`FriendLinkMailService` 可用性探测/幂等建模板/按场景发送、模板编码常量与变量表）、通知中心待办契约与申请状态常量表、Logo 上传接口约定；配置读取统一改为 helper（`friendlink_config()`），并标注 `config('apps.friendlink.*')` 无法读到后台保存值的问题 |
 | 1.2 | 2026-08-12 | 文档审查更新：补充 `batchDestroyLinks()` 批量删除接口说明；统一文档头部版本号 |
+| 1.1 | 2026-05-30 | 新增前台申请功能、UI美化、独立展示页面 |
+| 1.0 | 2026-05-30 | 初始版本，包含完整的扩展接口文档和使用示例 |

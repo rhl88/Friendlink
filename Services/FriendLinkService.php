@@ -5,9 +5,29 @@ namespace App\Apps\Friendlink\Services;
 use App\Apps\Friendlink\Models\FriendLink;
 use App\Apps\Friendlink\Models\FriendLinkGroup;
 use App\Http\Responses\ApiResponse;
+use Illuminate\Http\Client\Pool;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 
 class FriendLinkService
 {
+    /** 检测请求总超时（秒） */
+    private const DETECT_TIMEOUT = 8;
+
+    /** 检测请求连接超时（秒） */
+    private const DETECT_CONNECT_TIMEOUT = 4;
+
+    /** 检测并发数 */
+    private const DETECT_CONCURRENCY = 15;
+
+    protected FriendLinkMailService $mailService;
+
+    public function __construct(FriendLinkMailService $mailService)
+    {
+        $this->mailService = $mailService;
+    }
+
     public function getLinks(array $params): array
     {
         $query = FriendLink::with('group')->orderBy('sort', 'asc')->orderBy('id', 'desc');
@@ -130,7 +150,75 @@ class FriendLinkService
             ]);
         }
 
-        return ApiResponse::success($link->load('group'), $action === 'approve' ? '审核通过' : '已拒绝');
+        // 审核完成后按场景自动发信（开关在「应用设置」中维护）：
+        // 通过 → mail_audit_approved；拒绝 → mail_audit_rejected。
+        // 未配置联系邮箱、SMTP邮箱不可用、发送失败均不阻断审核结果，仅附带提示。
+        $mailResult = $this->sendAuditMail($link, $action);
+
+        $message = $action === 'approve' ? '审核通过' : '已拒绝';
+        if ($mailResult !== null) {
+            $message .= '，' . $mailResult['message'];
+        }
+
+        return ApiResponse::success($link->load('group'), $message);
+    }
+
+    /**
+     * 审核完成后的自动通知
+     *
+     * @param string $action approve / reject
+     * @return array{success:bool,message:string}|null 未开启或无需发信时返回 null
+     */
+    protected function sendAuditMail(FriendLink $link, string $action): ?array
+    {
+        $configKey = $action === 'approve' ? 'mail_audit_approved' : 'mail_audit_rejected';
+
+        if (! function_exists('friendlink_config_bool') || ! friendlink_config_bool($configKey, false)) {
+            return null;
+        }
+
+        $scene = $action === 'approve' ? 'approved' : 'rejected';
+
+        try {
+            return $this->mailService->sendByScene($scene, $link, [
+                'reason' => (string) ($link->apply_note ?? ''),
+            ]);
+        } catch (\Throwable $e) {
+            Log::warning('[friendlink][mail] 审核通知发送异常', [
+                'link_id' => $link->id,
+                'scene' => $scene,
+                'error' => $e->getMessage(),
+            ]);
+
+            return ['success' => false, 'message' => '通知邮件发送异常：' . $e->getMessage()];
+        }
+    }
+
+    /**
+     * 手动发送链接通知邮件（后台操作列「通知」按钮）
+     *
+     * @param string $scene  invalid（链接失效）/ approved（审核通过）/ rejected（审核失败）
+     * @param string $reason 自定义原因，为空时回退到链接的审核备注
+     */
+    public function notifyLink(int $id, string $scene, string $reason = ''): array
+    {
+        $link = FriendLink::find($id);
+
+        if (! $link) {
+            return ApiResponse::error(50006, '链接不存在');
+        }
+
+        $result = $this->mailService->sendByScene($scene, $link, [
+            'reason' => $reason !== '' ? $reason : (string) ($link->apply_note ?? ''),
+        ]);
+
+        if (! $result['success']) {
+            return ApiResponse::error(50008, $result['message']);
+        }
+
+        return ApiResponse::success([
+            'record_id' => $result['record_id'],
+        ], $result['message']);
     }
 
     public function incrementClicks(int $id): array
@@ -148,13 +236,23 @@ class FriendLinkService
 
     public function applyLink(array $data): array
     {
-        $enableApply = config('apps.friendlink.enable_apply', true);
+        // 配置统一走应用 helper 读取（数据库 config_items 优先），
+        // 与后台「应用设置」保存的值保持同一口径
+        $enableApply = function_exists('friendlink_config_bool')
+            ? friendlink_config_bool('enable_apply', true)
+            : config('apps.friendlink.enable_apply', true);
+
         if (!$enableApply) {
             return ApiResponse::error(50007, '未开启前台申请功能');
         }
 
-        $needReview = config('apps.friendlink.apply_need_review', true);
-        $defaultStatus = config('apps.friendlink.default_status', 1);
+        $needReview = function_exists('friendlink_config_bool')
+            ? friendlink_config_bool('apply_need_review', true)
+            : config('apps.friendlink.apply_need_review', true);
+
+        $defaultStatus = function_exists('friendlink_config')
+            ? (int) friendlink_config('default_status', 1)
+            : (int) config('apps.friendlink.default_status', 1);
 
         $linkData = [
             'group_id' => $data['group_id'] ?? null,
@@ -261,5 +359,265 @@ class FriendLinkService
         $group->delete();
 
         return ApiResponse::success(null, '删除成功');
+    }
+
+    /**
+     * 批量检测友情链接页面是否回链本站主域名
+     *
+     * @param array<int, int> $ids 链接ID集合，为空时检测全部链接
+     * @return array 统一响应结构，data 含本站主域名、检测汇总与异常明细
+     */
+    public function detectLinks(array $ids = []): array
+    {
+        $mainHost = $this->resolveMainHost();
+
+        if ($mainHost === null) {
+            return ApiResponse::error(50007, '未获取到本站主域名，请先在系统配置中设置主域名');
+        }
+
+        $query = FriendLink::query()->orderBy('sort', 'asc')->orderBy('id', 'desc');
+        if (!empty($ids)) {
+            $query->whereIn('id', $ids);
+        }
+        $links = $query->get(['id', 'title', 'url']);
+
+        if ($links->isEmpty()) {
+            return ApiResponse::error(50007, '没有可检测的链接');
+        }
+
+        // 先校验地址合法性，非法地址不发起请求，直接记入异常
+        $errors = [];
+        $targets = [];
+        foreach ($links as $link) {
+            $error = $this->validateTargetUrl((string) $link->url);
+            if ($error !== '') {
+                $errors[$link->id] = $error;
+                continue;
+            }
+            $targets[$link->id] = (string) $link->url;
+        }
+
+        $responses = $this->requestPages($targets);
+
+        $items = [];
+        foreach ($links as $link) {
+            $item = $this->buildDetectItem(
+                $link,
+                $errors[$link->id] ?? null,
+                $responses[$link->id] ?? null,
+                $mainHost
+            );
+            if (!$item['passed']) {
+                $items[] = $item;
+            }
+        }
+
+        $total = $links->count();
+        $failed = count($items);
+
+        return ApiResponse::success([
+            'main_domain' => $mainHost,
+            'total' => $total,
+            'passed' => $total - $failed,
+            'failed' => $failed,
+            'items' => $items,
+        ], $failed > 0 ? '检测完成，存在未回链本站的链接' : '检测完成，全部链接均已回链本站');
+    }
+
+    /**
+     * 解析本站主域名（优先后台"主域名"配置，回退 APP_URL）
+     *
+     * @return string|null 去除 www 前缀的纯 host，无法解析时返回 null
+     */
+    private function resolveMainHost(): ?string
+    {
+        $configured = null;
+        try {
+            $configured = DB::table('config_items')
+                ->where('code', 'main_domain')
+                ->where('status', 1)
+                ->value('value');
+        } catch (\Throwable) {
+            $configured = null;
+        }
+
+        $host = $this->normalizeHost($configured) ?? $this->normalizeHost((string) config('app.url'));
+
+        return $host === null ? null : $this->stripWww($host);
+    }
+
+    /**
+     * 将域名配置规范化为纯 host（兼容误填协议、路径的情况）
+     */
+    private function normalizeHost(?string $value): ?string
+    {
+        $value = trim((string) $value);
+        if ($value === '') {
+            return null;
+        }
+
+        $host = parse_url(str_contains($value, '://') ? $value : 'http://' . $value, PHP_URL_HOST);
+
+        return is_string($host) && $host !== '' ? $host : null;
+    }
+
+    /**
+     * 去除 www 前缀并转小写，统一比对口径
+     */
+    private function stripWww(string $host): string
+    {
+        return strtolower(preg_replace('/^www\./i', '', $host));
+    }
+
+    /**
+     * 校验目标地址是否允许抓取（仅 http/https，拒绝内网与保留地址）
+     *
+     * @return string 空字符串表示合法，否则为异常原因
+     */
+    private function validateTargetUrl(string $url): string
+    {
+        $parts = parse_url(trim($url));
+
+        if (!$parts || empty($parts['scheme']) || empty($parts['host'])) {
+            return '网站地址格式不正确';
+        }
+
+        if (!in_array(strtolower($parts['scheme']), ['http', 'https'], true)) {
+            return '仅支持 http/https 协议';
+        }
+
+        if ($this->isBlockedHost($parts['host'])) {
+            return '目标为内网或保留地址，已拒绝检测';
+        }
+
+        return '';
+    }
+
+    /**
+     * 判断主机是否指向内网或保留地址（防 SSRF）
+     */
+    private function isBlockedHost(string $host): bool
+    {
+        $ips = filter_var($host, FILTER_VALIDATE_IP) ? [$host] : (gethostbynamel($host) ?: []);
+
+        foreach ($ips as $ip) {
+            if (!filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * 并发抓取目标页面
+     *
+     * @param array<int, string> $targets 键为链接ID，值为目标地址
+     * @return array<int, mixed> 键为链接ID，值为响应对象或异常对象
+     */
+    private function requestPages(array $targets): array
+    {
+        if (empty($targets)) {
+            return [];
+        }
+
+        return Http::pool(function (Pool $pool) use ($targets) {
+            foreach ($targets as $id => $url) {
+                $pool->as((string) $id)
+                    ->timeout(self::DETECT_TIMEOUT)
+                    ->connectTimeout(self::DETECT_CONNECT_TIMEOUT)
+                    ->withHeaders([
+                        'User-Agent' => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
+                            . '(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+                        'Accept' => 'text/html,application/xhtml+xml',
+                    ])
+                    ->withOptions(['allow_redirects' => ['max' => 3]])
+                    ->get($url);
+            }
+        }, self::DETECT_CONCURRENCY);
+    }
+
+    /**
+     * 组装单条链接的检测结果
+     */
+    private function buildDetectItem(FriendLink $link, ?string $error, mixed $response, string $mainHost): array
+    {
+        $item = [
+            'id' => $link->id,
+            'title' => $link->title,
+            'url' => $link->url,
+            'passed' => false,
+            'message' => '',
+        ];
+
+        if ($error !== null) {
+            $item['message'] = $error;
+            return $item;
+        }
+
+        if ($response instanceof \Throwable) {
+            $item['message'] = '访问失败：' . mb_substr($response->getMessage(), 0, 120);
+            return $item;
+        }
+
+        if (!$response || !$response->successful()) {
+            $item['message'] = '访问异常：HTTP ' . ($response ? $response->status() : '无响应');
+            return $item;
+        }
+
+        if ($this->containsMainHost($response->body(), (string) $link->url, $mainHost)) {
+            $item['passed'] = true;
+            $item['message'] = '已找到本站链接';
+            return $item;
+        }
+
+        $item['message'] = '未在页面源码中找到本站主域名链接';
+        return $item;
+    }
+
+    /**
+     * 判断页面 HTML 的超链接中是否包含本站主域名
+     */
+    private function containsMainHost(string $html, string $pageUrl, string $mainHost): bool
+    {
+        if ($html === '' || stripos($html, $mainHost) === false) {
+            return false;
+        }
+
+        if (!preg_match_all('/<a\b[^>]*\bhref\s*=\s*("|\')(.*?)\1/isu', $html, $matches)) {
+            return false;
+        }
+
+        $pageScheme = parse_url($pageUrl, PHP_URL_SCHEME) ?: 'http';
+
+        foreach ($matches[2] as $href) {
+            $host = $this->extractLinkHost(trim($href), $pageScheme);
+            if ($host !== null && $this->stripWww($host) === $mainHost) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * 从 href 中提取 host（兼容协议相对与相对路径写法）
+     */
+    private function extractLinkHost(string $href, string $pageScheme): ?string
+    {
+        if ($href === '' || $href[0] === '#') {
+            return null;
+        }
+
+        if (str_starts_with($href, '//')) {
+            $href = $pageScheme . ':' . $href;
+        } elseif (!preg_match('#^[a-z][a-z0-9+.-]*:#i', $href)) {
+            // 无协议的相对路径链接不会指向外站，直接忽略
+            return null;
+        }
+
+        $host = parse_url($href, PHP_URL_HOST);
+
+        return is_string($host) && $host !== '' ? $host : null;
     }
 }

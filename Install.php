@@ -3,6 +3,7 @@
 namespace App\Apps\Friendlink;
 
 use App\Apps\Friendlink\Models\FriendLinkGroup;
+use App\Apps\Friendlink\Services\FriendLinkMailService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
@@ -23,6 +24,25 @@ class Install
     public function upgrade(string $fromVersion, string $toVersion): void
     {
         $this->runMigrations();
+        $this->ensureMailTemplates();
+    }
+
+    /**
+     * 确保友情链接邮件模板存在（创建到 SMTP邮箱 模板库）
+     *
+     * 安装阶段不主动建模板：SMTP邮箱 应用可能尚未安装，且用户未必需要邮件通知；
+     * 模板在后台「应用设置」开启任一邮件开关时自动创建，此处在升级时补建，
+     * 保证已开启过邮件开关的老版本用户升级后模板就绪。
+     */
+    protected function ensureMailTemplates(): void
+    {
+        try {
+            app(FriendLinkMailService::class)->ensureTemplates();
+        } catch (\Throwable $e) {
+            Log::warning('[friendlink][install] 升级时创建邮件模板失败', [
+                'error' => $e->getMessage(),
+            ]);
+        }
     }
 
     protected function seedDefaultGroups(): void
