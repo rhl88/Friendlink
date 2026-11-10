@@ -279,6 +279,82 @@ class ApplyDetectTest extends BaseTestCase
     }
 
     // ─────────────────────────────────────────────────────────
+    // 显示位置（display_url）检测联动
+    // ─────────────────────────────────────────────────────────
+
+    /**
+     * 申请时填写了显示位置：检测应抓取该页面而非站点首页
+     */
+    public function test_detect_uses_display_url_when_provided(): void
+    {
+        $this->setConfig('apply_detect_link', '1');
+        Http::fake([
+            'www.example.com*' => Http::response($this->htmlWithBacklink(), 200),
+        ]);
+
+        $result = app(FriendLinkService::class)->applyLink($this->applyPayload([
+            'url' => 'https://www.example.com/blog',
+            'display_url' => 'https://www.example.com/links.html',
+        ]));
+
+        $this->assertSame(0, $result['code']);
+        Http::assertSent(function ($request) {
+            return $request->url() === 'https://www.example.com/links.html';
+        });
+        $this->assertSame(
+            'https://www.example.com/links.html',
+            FriendLink::first()->display_url,
+            '显示位置应随申请一并入库'
+        );
+    }
+
+    /**
+     * 显示位置留空：视为展示在对方首页，检测抓取站点首页（去掉路径与 query）
+     */
+    public function test_detect_falls_back_to_homepage_when_display_url_empty(): void
+    {
+        $this->setConfig('apply_detect_link', '1');
+        Http::fake([
+            'www.example.com*' => Http::response($this->htmlWithBacklink(), 200),
+        ]);
+
+        $result = app(FriendLinkService::class)->applyLink($this->applyPayload([
+            'url' => 'https://www.example.com/blog/post?id=1',
+        ]));
+
+        $this->assertSame(0, $result['code']);
+        Http::assertSent(function ($request) {
+            return $request->url() === 'https://www.example.com';
+        });
+        $this->assertNull(FriendLink::first()->display_url);
+    }
+
+    /**
+     * 批量检测同样按「显示位置」抓取：填了展示页面按该页面校验
+     */
+    public function test_batch_detect_uses_display_url(): void
+    {
+        FriendLink::create([
+            'title' => '伙伴站',
+            'url' => 'https://www.example.com',
+            'display_url' => 'https://www.example.com/friendly',
+            'status' => 1,
+            'apply_status' => 'approved',
+        ]);
+
+        Http::fake([
+            'www.example.com*' => Http::response($this->htmlWithBacklink(), 200),
+        ]);
+
+        $result = app(FriendLinkService::class)->detectLinks();
+        $this->assertSame(0, $result['code']);
+        $this->assertSame(0, $result['data']['failed'], '展示页面已回链时批量检测应通过');
+        Http::assertSent(function ($request) {
+            return $request->url() === 'https://www.example.com/friendly';
+        });
+    }
+
+    // ─────────────────────────────────────────────────────────
     // SSRF 防护回归
     // ─────────────────────────────────────────────────────────
 

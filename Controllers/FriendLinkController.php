@@ -65,6 +65,7 @@ class FriendLinkController extends Controller
         $request->validate([
             'title' => 'required|string|max:100',
             'url' => 'required|url|max:500',
+            'display_url' => 'nullable|url|max:500',
             'group_id' => 'nullable|integer',
             'logo' => 'nullable|string|max:500',
             'description' => 'nullable|string|max:255',
@@ -227,6 +228,7 @@ class FriendLinkController extends Controller
         $request->validate([
             'title' => 'required|string|max:100',
             'url' => 'required|url|max:500',
+            'display_url' => 'nullable|url|max:500',
             'group_id' => 'nullable|integer',
             'logo' => 'nullable|string|max:500',
             'description' => 'nullable|string|max:255',

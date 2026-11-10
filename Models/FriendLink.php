@@ -45,6 +45,7 @@ class FriendLink extends BaseModel
         'group_id',
         'title',
         'url',
+        'display_url',
         'logo',
         'description',
         'contact_email',

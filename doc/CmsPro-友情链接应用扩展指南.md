@@ -1,7 +1,7 @@
 # CmsPro 友情链接应用扩展指南
 
-> 版本：1.4 | 更新日期：2026-11-10
-> 适用应用：Friendlink v1.0.5+
+> 版本：1.5 | 更新日期：2026-11-10
+> 适用应用：Friendlink v1.0.6+
 
 ---
 
@@ -155,6 +155,7 @@ public function applyLink(array $data): array
 | group_id | int | 否 | 分组ID |
 | title | string | 是 | 链接标题 |
 | url | string | 是 | 链接地址 |
+| display_url | string | 否 | 显示位置：对方展示本站链接的页面地址；留空=对方首页，申请检测（`apply_detect_link` 开启时）按该页面抓取校验 |
 | logo | string | 否 | Logo图片URL |
 | description | string | 否 | 链接描述 |
 | contact_email | string | 否 | 联系邮箱 |
@@ -165,6 +166,7 @@ public function applyLink(array $data): array
 - 如无需审核，创建时 `status=default_status`，`apply_status='approved'`
 - 前置检查 `friendlink_config_bool('enable_apply')` 是否开启前台申请功能
 - 前置检查 `friendlink_config_bool('apply_detect_link')`（默认关闭）：开启时先 GET 目标站页面（`inspectUrl()`，复用批量检测的 SSRF 防护，超时压缩为 10 秒），页面超链接中不含本站主域名、或目标站抓取失败/异常时直接拒绝（错误码 50007），申请不入库
+- 检测抓取地址取 `display_url`（显示位置）：填了展示页面按该页面校验，留空按对方首页（scheme://host）校验；后台链接管理的批量检测（`detectLinks()`）同样按显示位置抓取
 
 ---
 
@@ -725,6 +727,7 @@ Redis::incr("friendlink:clicks:{$linkId}");
 | group_id | bigint | 分组ID（外键，可为空） |
 | title | varchar(100) | 链接标题 |
 | url | varchar(500) | 链接地址 |
+| display_url | varchar(500) | 显示位置：对方展示本站链接的页面地址，空=对方首页；回链检测按该页面抓取 |
 | logo | varchar(500) | Logo图片URL |
 | description | varchar(255) | 链接描述 |
 | contact_email | varchar(100) | 联系邮箱 |
@@ -896,6 +899,7 @@ return [
 
 | 版本 | 日期 | 说明 |
 |------|------|------|
+| 1.5 | 2026-11-10 | 新增「显示位置」字段（`display_url`）：链接表结构、`applyLink()` 参数与业务规则表、后台表单同步；申请检测与批量检测按显示位置抓取，留空按对方首页 |
 | 1.4 | 2026-11-10 | `applyLink()` 新增申请检测前置校验说明：`apply_detect_link` 开启时先 GET 目标站校验是否已回链本站（复用 `inspectUrl()` 与 SSRF 防护），配置表与业务规则表同步补充 |
 | 1.3 | 2026-11-10 | 新增邮件通知接口章节（`FriendLinkMailService` 可用性探测/幂等建模板/按场景发送、模板编码常量与变量表）、通知中心待办契约与申请状态常量表、Logo 上传接口约定；配置读取统一改为 helper（`friendlink_config()`），并标注 `config('apps.friendlink.*')` 无法读到后台保存值的问题 |
 | 1.2 | 2026-08-12 | 文档审查更新：补充 `batchDestroyLinks()` 批量删除接口说明；统一文档头部版本号 |

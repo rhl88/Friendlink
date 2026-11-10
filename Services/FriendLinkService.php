@@ -267,13 +267,15 @@ class FriendLinkService
             ? (int) friendlink_config('default_status', 1)
             : (int) config('apps.friendlink.default_status', 1);
 
-        // 申请检测：开启后先 GET 目标站 HTML，确认其中含本站链接才允许入库
+        // 申请检测：开启后先 GET 目标站 HTML，确认其中含本站链接才允许入库。
+        // 抓取地址取「显示位置」：申请人声明放在非首页页面时按该页面校验，留空按首页校验
         $detectEnabled = function_exists('friendlink_config_bool')
             ? friendlink_config_bool('apply_detect_link', false)
             : false;
 
         if ($detectEnabled) {
-            $inspect = $this->inspectUrl((string) $data['url']);
+            $detectUrl = $this->resolveDetectUrl($data['display_url'] ?? null, (string) $data['url']);
+            $inspect = $this->inspectUrl($detectUrl);
 
             if (! $inspect['passed']) {
                 return ApiResponse::error(
@@ -287,6 +289,7 @@ class FriendLinkService
             'group_id' => $data['group_id'] ?? null,
             'title' => $data['title'],
             'url' => $data['url'],
+            'display_url' => $data['display_url'] ?? null,
             'logo' => $data['logo'] ?? null,
             'description' => $data['description'] ?? null,
             'contact_email' => $data['contact_email'] ?? null,
@@ -446,22 +449,24 @@ class FriendLinkService
         if (!empty($ids)) {
             $query->whereIn('id', $ids);
         }
-        $links = $query->get(['id', 'title', 'url']);
+        $links = $query->get(['id', 'title', 'url', 'display_url']);
 
         if ($links->isEmpty()) {
             return ApiResponse::error(50007, '没有可检测的链接');
         }
 
-        // 先校验地址合法性，非法地址不发起请求，直接记入异常
+        // 先校验地址合法性，非法地址不发起请求，直接记入异常。
+        // 抓取地址取「显示位置」：填了展示页面按该页面校验，留空按对方首页校验
         $errors = [];
         $targets = [];
         foreach ($links as $link) {
-            $error = $this->validateTargetUrl((string) $link->url);
+            $detectUrl = $this->resolveDetectUrl($link->display_url, (string) $link->url);
+            $error = $this->validateTargetUrl($detectUrl);
             if ($error !== '') {
                 $errors[$link->id] = $error;
                 continue;
             }
-            $targets[$link->id] = (string) $link->url;
+            $targets[$link->id] = $detectUrl;
         }
 
         $responses = $this->requestPages($targets);
@@ -489,6 +494,29 @@ class FriendLinkService
             'failed' => $failed,
             'items' => $items,
         ], $failed > 0 ? '检测完成，存在未回链本站的链接' : '检测完成，全部链接均已回链本站');
+    }
+
+    /**
+     * 解析回链检测的抓取地址
+     *
+     * 「显示位置」填了完整页面地址则按该页面检测；留空表示展示在对方首页，
+     * 取链接地址的 scheme://host 作为首页地址（去掉路径，避免误抓栏目页）。
+     */
+    private function resolveDetectUrl(?string $displayUrl, string $url): string
+    {
+        $displayUrl = trim((string) $displayUrl);
+
+        if ($displayUrl !== '') {
+            return $displayUrl;
+        }
+
+        $parts = parse_url($url);
+
+        if (!empty($parts['scheme']) && !empty($parts['host'])) {
+            return $parts['scheme'] . '://' . $parts['host'];
+        }
+
+        return $url;
     }
 
     /**
