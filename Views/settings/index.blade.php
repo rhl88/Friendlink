@@ -189,6 +189,12 @@ layui.use(['form', 'layer', 'jquery', 'element'], function () {
             var data = res.data;
 
             $.each(data, function (key, val) {
+                // switch 是 checkbox，禁止用 .val() 写值：layui switch 的默认 value 是 'on'，
+                // 一旦被 .val('0'/'1') 覆盖，form.val() 取到的就不再是 'on'，
+                // 保存时会把「已开启」误判为关闭。switch 状态统一由下方 .prop('checked') 回填。
+                if (switchFields.indexOf(key) !== -1) {
+                    return;
+                }
                 $('[name="' + key + '"]').val(val === null ? '' : val);
             });
 
@@ -222,8 +228,11 @@ layui.use(['form', 'layer', 'jquery', 'element'], function () {
     // ── 保存配置 ──
     $('#saveBtn').on('click', function () {
         var data = form.val('settingForm');
+        // switch 直接读原生 checkbox 的 checked 状态归一化，不依赖 form.val() 的取值：
+        // layui switch 的 value 可能被回填/浏览器保留为非 'on' 值（如 '0'/'1'），
+        // 用 checked 判断才是「开关是否开启」的唯一可靠依据。
         switchFields.forEach(function (key) {
-            data[key] = data[key] === 'on' ? '1' : '0';
+            data[key] = $('[name="' + key + '"]').prop('checked') ? '1' : '0';
         });
 
         var loading = layer.load();

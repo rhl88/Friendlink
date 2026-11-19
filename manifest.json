@@ -2,7 +2,7 @@
     "id": "friendlink",
     "name": "友情链接",
     "description": "友情链接管理应用，支持链接分组、前台申请审核、点击统计、邮件通知",
-    "version": "1.0.6",
+    "version": "1.0.7",
     "icon": "fa fa-link",
     "author": "CmsPro",
     "require": {

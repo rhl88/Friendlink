@@ -1,7 +1,7 @@
 # CmsPro 友情链接应用扩展指南
 
-> 版本：1.5 | 更新日期：2026-11-10
-> 适用应用：Friendlink v1.0.6+
+> 版本：1.6 | 更新日期：2026-11-19
+> 适用应用：Friendlink v1.0.7+
 
 ---
 
@@ -510,6 +510,10 @@ $defaultStatus = (int) friendlink_config('default_status', 1);
 friendlink_forget_config_cache(['enable_apply', 'apply_need_review']);
 ```
 
+> ⚠️ **自定义设置页的 switch 取值约定**（v1.0.7 修复）：layui switch 本质是 `<input type="checkbox" lay-skin="switch">`，默认 `value='on'`。
+> - **回填时**：switch 字段必须跳过 `.val(val)`，只用 `.prop('checked', val === '1')` 回填，否则会把 checkbox 的 value 从 `'on'` 覆盖成数据库里的 `'0'/'1'`；
+> - **保存时**：必须用 `$('[name="key"]').prop('checked') ? '1' : '0'` 归一化，不得依赖 `form.val()` 的取值——因为 layui 对选中的 checkbox 取的是 `this.value`，value 一旦被污染就会把「已开启」误判为关闭（这正是旧版「开启后保存刷新又关闭」的根因）。
+
 ---
 
 ## 五之一、邮件通知接口（集成方调用）
@@ -899,7 +903,7 @@ return [
 
 | 版本 | 日期 | 说明 |
 |------|------|------|
-| 1.5 | 2026-11-10 | 新增「显示位置」字段（`display_url`）：链接表结构、`applyLink()` 参数与业务规则表、后台表单同步；申请检测与批量检测按显示位置抓取，留空按对方首页 |
+| 1.6 | 2026-11-19 | 补充设置页 switch 取值约定：回填须跳过 switch 字段的 `.val()`（避免污染 checkbox 默认 value `'on'`），保存须读原生 `checked` 归一化 `'1'/'0'`，不得依赖 `form.val()` 对 checkbox 的取值；配置系统章节同步标注 |：链接表结构、`applyLink()` 参数与业务规则表、后台表单同步；申请检测与批量检测按显示位置抓取，留空按对方首页 |
 | 1.4 | 2026-11-10 | `applyLink()` 新增申请检测前置校验说明：`apply_detect_link` 开启时先 GET 目标站校验是否已回链本站（复用 `inspectUrl()` 与 SSRF 防护），配置表与业务规则表同步补充 |
 | 1.3 | 2026-11-10 | 新增邮件通知接口章节（`FriendLinkMailService` 可用性探测/幂等建模板/按场景发送、模板编码常量与变量表）、通知中心待办契约与申请状态常量表、Logo 上传接口约定；配置读取统一改为 helper（`friendlink_config()`），并标注 `config('apps.friendlink.*')` 无法读到后台保存值的问题 |
 | 1.2 | 2026-08-12 | 文档审查更新：补充 `batchDestroyLinks()` 批量删除接口说明；统一文档头部版本号 |
