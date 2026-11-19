@@ -41,6 +41,7 @@
                 <div class="layui-tab layui-tab-brief" lay-filter="settingsTab">
                     <ul class="layui-tab-title">
                         <li class="layui-this">基础设置</li>
+                        <li>申请通知</li>
                         <li>邮件通知</li>
                     </ul>
                     <div class="layui-tab-content">
@@ -89,7 +90,25 @@
                             </div>
                         </div>
 
-                        {{-- ========== Tab 2：邮件通知 ========== --}}
+                        {{-- ========== Tab 2：申请通知 ========== --}}
+                        <div class="layui-tab-item">
+                            <div class="layui-form-item">
+                                <label class="layui-form-label">开启通知</label>
+                                <div class="layui-input-block" style="padding-top:9px;">
+                                    <input type="checkbox" name="apply_notify_enable" lay-skin="switch" lay-text="开启|关闭">
+                                    <div class="item-tips">前台提交友情链接申请、且需审核时，发送邮件通知站长；依赖「SMTP邮箱」应用发信，可用性见页面顶部提示</div>
+                                </div>
+                            </div>
+                            <div class="layui-form-item">
+                                <label class="layui-form-label">通知邮箱</label>
+                                <div class="layui-input-block">
+                                    <input type="text" name="apply_notify_email" placeholder="admin@example.com" class="layui-input" autocomplete="off" maxlength="100" style="width:400px;">
+                                    <div class="item-tips">接收新申请通知的邮箱地址；留空或格式不正确时不发送，并在后台日志中记录</div>
+                                </div>
+                            </div>
+                        </div>
+
+                        {{-- ========== Tab 3：邮件通知 ========== --}}
                         <div class="layui-tab-item">
                             <div class="layui-form-item">
                                 <label class="layui-form-label">站点名称</label>
@@ -125,6 +144,7 @@
                                         模板创建在「SMTP邮箱 → 邮件模板」，可直接在那边编辑主题与正文。本操作仅补齐缺失的模板，不会覆盖已编辑内容。
                                     </div>
                                     <ul class="tpl-list">
+                                        <li>新申请通知：<code>friendlink_apply_notify</code>（发给上方「通知邮箱」）</li>
                                         <li>审核通过：<code>friendlink_audit_approved</code></li>
                                         <li>审核未通过：<code>friendlink_audit_rejected</code></li>
                                         <li>链接失效：<code>friendlink_link_invalid</code>（在链接管理「通知」按钮中手动发送）</li>
@@ -167,7 +187,7 @@ layui.use(['form', 'layer', 'jquery', 'element'], function () {
     });
 
     // switch 类型的配置键：未勾选时浏览器不提交，提交前需显式转 '1'/'0'
-    var switchFields = ['enable_apply', 'apply_need_review', 'apply_detect_link', 'mail_audit_approved', 'mail_audit_rejected'];
+    var switchFields = ['enable_apply', 'apply_need_review', 'apply_detect_link', 'apply_notify_enable', 'mail_audit_approved', 'mail_audit_rejected'];
 
     // 申请检测开关：开启时展开风险提示，让管理员清楚会有抓取等待与拒绝行为
     function toggleApplyDetectTip(checked) {

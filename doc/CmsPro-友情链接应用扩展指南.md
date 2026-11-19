@@ -1,7 +1,7 @@
 # CmsPro 友情链接应用扩展指南
 
-> 版本：1.6 | 更新日期：2026-11-19
-> 适用应用：Friendlink v1.0.7+
+> 版本：1.7 | 更新日期：2026-11-19
+> 适用应用：Friendlink v1.0.8+
 
 ---
 
@@ -566,9 +566,19 @@ if (! $result['success']) {
 ```php
 use App\Apps\Friendlink\Services\FriendLinkMailService;
 
-FriendLinkMailService::TPL_APPROVED; // friendlink_audit_approved
-FriendLinkMailService::TPL_REJECTED; // friendlink_audit_rejected
-FriendLinkMailService::TPL_INVALID;  // friendlink_link_invalid
+FriendLinkMailService::TPL_APPROVED;      // friendlink_audit_approved
+FriendLinkMailService::TPL_REJECTED;      // friendlink_audit_rejected
+FriendLinkMailService::TPL_INVALID;       // friendlink_link_invalid
+FriendLinkMailService::TPL_APPLY_NOTIFY;  // friendlink_apply_notify（新申请通知，发给通知邮箱）
+```
+
+**发送新申请通知（站长）**：
+
+```php
+// 收件人取后台配置的 apply_notify_email，与发给申请人的 sendByScene() 不同
+$result = $mailer->sendApplyNotify($link, $notifyEmail);
+// 前置校验（开关、邮箱合法性）由 FriendLinkService::sendApplyNotifyMail() 负责，
+// 仅在「需审核」的申请入库后触发；失败只写日志，不阻断申请提交
 ```
 
 ### 5.1.5 模板变量
@@ -903,7 +913,7 @@ return [
 
 | 版本 | 日期 | 说明 |
 |------|------|------|
-| 1.6 | 2026-11-19 | 补充设置页 switch 取值约定：回填须跳过 switch 字段的 `.val()`（避免污染 checkbox 默认 value `'on'`），保存须读原生 `checked` 归一化 `'1'/'0'`，不得依赖 `form.val()` 对 checkbox 的取值；配置系统章节同步标注 |：链接表结构、`applyLink()` 参数与业务规则表、后台表单同步；申请检测与批量检测按显示位置抓取，留空按对方首页 |
+| 1.7 | 2026-11-19 | 新增申请通知扩展契约：`TPL_APPLY_NOTIFY` 模板常量、`sendApplyNotify()` 方法（收件人为后台配置的通知邮箱）、`FriendLinkService::sendApplyNotifyMail()` 触发规则（仅待审核申请，失败不阻断）；配置项新增 `apply_notify_enable`/`apply_notify_email` |：回填须跳过 switch 字段的 `.val()`（避免污染 checkbox 默认 value `'on'`），保存须读原生 `checked` 归一化 `'1'/'0'`，不得依赖 `form.val()` 对 checkbox 的取值；配置系统章节同步标注 |：链接表结构、`applyLink()` 参数与业务规则表、后台表单同步；申请检测与批量检测按显示位置抓取，留空按对方首页 |
 | 1.4 | 2026-11-10 | `applyLink()` 新增申请检测前置校验说明：`apply_detect_link` 开启时先 GET 目标站校验是否已回链本站（复用 `inspectUrl()` 与 SSRF 防护），配置表与业务规则表同步补充 |
 | 1.3 | 2026-11-10 | 新增邮件通知接口章节（`FriendLinkMailService` 可用性探测/幂等建模板/按场景发送、模板编码常量与变量表）、通知中心待办契约与申请状态常量表、Logo 上传接口约定；配置读取统一改为 helper（`friendlink_config()`），并标注 `config('apps.friendlink.*')` 无法读到后台保存值的问题 |
 | 1.2 | 2026-08-12 | 文档审查更新：补充 `batchDestroyLinks()` 批量删除接口说明；统一文档头部版本号 |

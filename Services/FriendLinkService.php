@@ -300,7 +300,54 @@ class FriendLinkService
 
         $link = FriendLink::create($linkData);
 
+        // 新申请通知：仅「需审核」的申请触发（此时产生待审核记录，站长需登录处理）。
+        // 开关、收件邮箱从配置读取；任何失败只记日志，不影响申请提交结果。
+        if ($needReview) {
+            $this->sendApplyNotifyMail($link);
+        }
+
         return ApiResponse::success($link, $needReview ? '申请已提交，等待审核' : '申请成功');
+    }
+
+    /**
+     * 新申请通知（发给站长）
+     *
+     * 触发前置校验全部收敛在此方法：开关是否开启、通知邮箱是否合法。
+     * 与发送审核邮件一致的原则——失败不阻断主流程，仅写日志。
+     */
+    protected function sendApplyNotifyMail(FriendLink $link): void
+    {
+        if (! function_exists('friendlink_config_bool') || ! friendlink_config_bool('apply_notify_enable', false)) {
+            return;
+        }
+
+        $notifyEmail = function_exists('friendlink_config')
+            ? trim((string) friendlink_config('apply_notify_email', ''))
+            : '';
+
+        if ($notifyEmail === '' || ! filter_var($notifyEmail, FILTER_VALIDATE_EMAIL)) {
+            Log::warning('[friendlink][notify] 新申请通知未发送：通知邮箱未配置或不合法', [
+                'link_id' => $link->id,
+                'notify_email' => $notifyEmail,
+            ]);
+
+            return;
+        }
+
+        try {
+            $result = $this->mailService->sendApplyNotify($link, $notifyEmail);
+            if (! $result['success']) {
+                Log::warning('[friendlink][notify] 新申请通知发送失败', [
+                    'link_id' => $link->id,
+                    'message' => $result['message'],
+                ]);
+            }
+        } catch (\Throwable $e) {
+            Log::warning('[friendlink][notify] 新申请通知发送异常', [
+                'link_id' => $link->id,
+                'error' => $e->getMessage(),
+            ]);
+        }
     }
 
     /**

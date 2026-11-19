@@ -34,6 +34,7 @@ function freshFields() {
     enable_apply: { type: 'checkbox', value: 'on', checked: false },
     apply_need_review: { type: 'checkbox', value: 'on', checked: false },
     apply_detect_link: { type: 'checkbox', value: 'on', checked: false },
+    apply_notify_enable: { type: 'checkbox', value: 'on', checked: false },
     mail_audit_approved: { type: 'checkbox', value: 'on', checked: false },
     mail_audit_rejected: { type: 'checkbox', value: 'on', checked: false },
     default_status: { type: 'select', value: '1' },
@@ -123,6 +124,7 @@ function expect(actual, expected, label) {
 
 const baseDb = {
   enable_apply: '0', apply_need_review: '0', apply_detect_link: '0',
+  apply_notify_enable: '0', apply_notify_email: '',
   default_status: '1', site_name: '',
   mail_audit_approved: '0', mail_audit_rejected: '0',
   smtpmail_available: '1', template_codes: 'x',
@@ -141,6 +143,10 @@ expect(s2 && s2.enable_apply, '1', '回填已开启的开关直接保存应保�
 // 场景三：邮件开关点开启，保存应提交 '1'
 const s3 = runScenario(baseDb, (f) => { f.mail_audit_rejected.checked = true; }, '场景三');
 expect(s3 && s3.mail_audit_rejected, '1', '点开启后保存应提交 mail_audit_rejected=1');
+
+// 场景四：申请通知开关点开启，保存应提交 '1'
+const s4 = runScenario(baseDb, (f) => { f.apply_notify_enable.checked = true; }, '场景四');
+expect(s4 && s4.apply_notify_enable, '1', '点开启后保存应提交 apply_notify_enable=1');
 
 let failed = 0;
 results.forEach((r) => {

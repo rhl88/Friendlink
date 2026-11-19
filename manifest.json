@@ -2,7 +2,7 @@
     "id": "friendlink",
     "name": "友情链接",
     "description": "友情链接管理应用，支持链接分组、前台申请审核、点击统计、邮件通知",
-    "version": "1.0.7",
+    "version": "1.0.8",
     "icon": "fa fa-link",
     "author": "CmsPro",
     "require": {
@@ -33,6 +33,8 @@
                 { "name": "apply_need_review", "title": "申请需审核", "type": "switch", "value": "1", "tips": "开启后前台申请进入待审核状态，需在链接管理中审核" },
                 { "name": "apply_detect_link", "title": "申请检测本站链接", "type": "switch", "value": "0", "tips": "开启后提交申请时先 GET 抓取目标站页面，确认页面中已存在指向本站的链接才允许提交；抓取失败或未找到链接将直接拒绝申请" },
                 { "name": "default_status", "title": "新链接默认状态", "type": "select", "value": "1", "options": [{ "label": "启用", "value": "1" }, { "label": "禁用", "value": "0" }] },
+                { "name": "apply_notify_enable", "title": "申请通知", "type": "switch", "value": "0", "tips": "开启后，前台提交友情链接申请且需审核时，发送邮件到下方通知邮箱" },
+                { "name": "apply_notify_email", "title": "通知邮箱", "type": "text", "value": "", "tips": "接收新申请通知的邮箱；需先安装并启用「SMTP邮箱」应用。留空则不发送" },
                 { "name": "site_name", "title": "站点名称", "type": "text", "value": "", "tips": "邮件模板 {{site_name}} 的取值；留空则回退系统应用名称" },
                 { "name": "mail_audit_approved", "title": "审核通过发送邮件", "type": "switch", "value": "0", "tips": "开启后审核通过时自动向链接的联系邮箱发送通知；需先安装并启用「SMTP邮箱」应用，开启时自动创建友情链接邮件模板" },
                 { "name": "mail_audit_rejected", "title": "审核拒绝发送邮件", "type": "switch", "value": "0", "tips": "开启后审核拒绝时自动向链接的联系邮箱发送通知，正文包含拒绝原因" }

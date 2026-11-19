@@ -51,6 +51,8 @@ class SettingController extends Controller
         'apply_need_review',
         'apply_detect_link',
         'default_status',
+        'apply_notify_enable',
+        'apply_notify_email',
         // 邮件通知设置
         'site_name',
         'mail_audit_approved',
@@ -64,6 +66,7 @@ class SettingController extends Controller
         'enable_apply',
         'apply_need_review',
         'apply_detect_link',
+        'apply_notify_enable',
         'mail_audit_approved',
         'mail_audit_rejected',
     ];
@@ -72,6 +75,7 @@ class SettingController extends Controller
      * 邮件类开关：任一开启时需要保证模板已创建
      */
     private const MAIL_KEYS = [
+        'apply_notify_enable',
         'mail_audit_approved',
         'mail_audit_rejected',
     ];
@@ -122,12 +126,15 @@ class SettingController extends Controller
             'apply_need_review' => 'nullable',
             'apply_detect_link' => 'nullable',
             'default_status' => 'required|in:0,1',
+            'apply_notify_enable' => 'nullable',
+            'apply_notify_email' => 'nullable|string|max:100',
             'site_name' => 'nullable|string|max:100',
             'mail_audit_approved' => 'nullable',
             'mail_audit_rejected' => 'nullable',
         ], [
             'default_status.required' => '请选择新链接默认状态',
             'default_status.in' => '新链接默认状态取值不合法',
+            'apply_notify_email.max' => '通知邮箱不能超过 100 个字符',
             'site_name.max' => '站点名称不能超过 100 个字符',
         ]);
 

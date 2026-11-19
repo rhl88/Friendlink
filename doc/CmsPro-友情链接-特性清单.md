@@ -1,7 +1,7 @@
 # CmsPro-友情链接-特性清单
 
-> 版本：1.0.7 | 更新日期：2026-11-19
-> 应用版本：1.0.7 | 应用 ID：friendlink
+> 版本：1.0.8 | 更新日期：2026-11-19
+> 应用版本：1.0.8 | 应用 ID：friendlink
 
 ---
 
@@ -16,7 +16,7 @@
 | 数据库隔离 | 数据表统一前缀 `app_friendlink_` | `Migrations/` |
 | 服务提供者 | 注册路由、视图、配置，加载应用 helper | `ServiceProvider.php` |
 | 安装卸载 | 自动执行/回滚迁移、种子分组、升级补建邮件模板 | `Install.php` |
-| 配置系统 | 友情链接设置（6 个配置项，后台独立设置页维护） | `manifest.json` 的 `config_groups` |
+| 配置系统 | 友情链接设置（9 个配置项，后台独立设置页维护，含申请通知） | `manifest.json` 的 `config_groups` |
 | 权限系统 | 5 项权限声明 | `manifest.json` 的 `permissions` |
 | 菜单系统 | 后台「友情链接」菜单（3 个子菜单） | `manifest.json` 的 `menus` |
 | 视图 | 3 个 Blade 页面 | `Views/` |
@@ -168,6 +168,8 @@
 | `app_friendlink_apply_need_review` | 申请需审核 | switch | `1` | 0/1 |
 | `app_friendlink_apply_detect_link` | 申请检测本站链接 | switch | `0` | 0/1 |
 | `app_friendlink_default_status` | 新链接默认状态 | select | `1` | 0/1 |
+| `app_friendlink_apply_notify_enable` | 申请通知（新申请提醒站长） | switch | `0` | 0/1，仅待审核申请触发 |
+| `app_friendlink_apply_notify_email` | 通知邮箱 | text | 空 | 最长 100 字符，留空/非法则不发送 |
 | `app_friendlink_site_name` | 站点名称 | text | 空 | 最长 100 字符，空则回退系统应用名 |
 | `app_friendlink_mail_audit_approved` | 审核通过发送邮件 | switch | `0` | 0/1 |
 | `app_friendlink_mail_audit_rejected` | 审核拒绝发送邮件 | switch | `0` | 0/1 |
@@ -184,6 +186,7 @@
 
 | 模板编码 | 名称 | 触发入口 |
 |----------|------|----------|
+| `friendlink_apply_notify` | 友情链接 · 新申请通知 | 前台提交待审核申请时自动（开关开启），收件人为后台配置的通知邮箱 |
 | `friendlink_audit_approved` | 友情链接 · 审核通过 | 审核通过时自动（开关开启）／操作列「通知」手动 |
 | `friendlink_audit_rejected` | 友情链接 · 审核未通过 | 审核拒绝时自动（开关开启）／操作列「通知」手动 |
 | `friendlink_link_invalid` | 友情链接 · 链接失效通知 | 操作列「通知」手动 |
@@ -267,6 +270,7 @@
 
 | 版本 | 日期 | 变更内容 |
 |------|------|----------|
+| 1.0.8 | 2026-11-19 | 新增「申请通知」配置项（开关+通知邮箱）与 `friendlink_apply_notify` 模板：前台待审核申请提交时发邮件提醒站长，收件人为配置邮箱；新增对应前后端回归测试 |
 | 1.0.7 | 2026-11-19 | 修复设置页 switch 开关保存不生效：回填跳过 switch 字段的 `.val()`（避免污染 checkbox value），保存改读 `checked` 归一化；新增前端取值回归测试与后端 switch 归一化/回读测试 |
 | 1.0.6 | 2026-11-10 | 新增「显示位置」（`display_url`）：后台新增/编辑表单支持填写对方展示本站链接的页面地址，前台申请表单新增显示位置选择（首页可选、其他页面必填地址）；申请检测与批量检测按显示位置抓取校验，留空按对方首页 |
 | 1.0.5 | 2026-11-10 | 后台新增「应用设置」独立菜单与设置页（7 个配置项）；Logo 由文本框改为上传控件并支持 SVG（含脚本校验）；列表新增「创建时间」列；修复待审核待办状态值错误（pending→apply）并新增推送型站内通知；操作列新增「通知」按钮，支持链接失效/审核通过/审核失败三种手动邮件通知；接入 SMTP邮箱 模板体系（3 个模板自动创建）；设置新增「申请检测本站链接」开关，开启后前台提交申请先 GET 目标站页面校验是否已回链本站（复用批量检测的 SSRF 防护，检测不通过或抓取失败均拒绝入库） |

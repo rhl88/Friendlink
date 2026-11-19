@@ -12,7 +12,7 @@ use Illuminate\Support\Facades\Schema;
  * 友情链接 · 邮件通知服务
  *
  * 职责：
- * 1. 友情链接的 3 个邮件模板（审核通过 / 审核失败 / 链接失效）落在 SMTP邮箱的模板库中，
+ * 1. 友情链接的 4 个邮件模板（审核通过 / 审核失败 / 链接失效 / 新申请通知）落在 SMTP邮箱的模板库中，
  *    由 ensureTemplates() 幂等创建，创建后可在「SMTP邮箱 → 邮件模板」中可视化编辑，
  *    本应用不重复实现模板编辑 UI。
  * 2. 发送统一走 smtpmail_send()（CmsproSmtpmail 的跨应用调用入口），应用未安装/未启用时
@@ -34,6 +34,11 @@ class FriendLinkMailService
     public const TPL_REJECTED = 'friendlink_audit_rejected';
 
     /**
+     * 模板编码：新申请通知（发给站长/管理员，收件人取后台配置的通知邮箱）
+     */
+    public const TPL_APPLY_NOTIFY = 'friendlink_apply_notify';
+
+    /**
      * 模板编码：链接失效
      */
     public const TPL_INVALID = 'friendlink_link_invalid';
@@ -50,7 +55,7 @@ class FriendLinkMailService
      */
     public static function templateCodes(): array
     {
-        return [self::TPL_APPROVED, self::TPL_REJECTED, self::TPL_INVALID];
+        return [self::TPL_APPROVED, self::TPL_REJECTED, self::TPL_INVALID, self::TPL_APPLY_NOTIFY];
     }
 
     /**
@@ -142,6 +147,69 @@ class FriendLinkMailService
         }
 
         return $this->sendTemplate($link, $code, $extra);
+    }
+
+    /**
+     * 发送「新申请通知」到站长配置的通知邮箱
+     *
+     * 与发给申请人的审核邮件不同：收件人取自 apply_notify_email 配置，
+     * 而非链接的 contact_email，因此不复用 sendTemplate()。
+     *
+     * @param FriendLink $link     刚入库的待审核申请
+     * @param string     $toEmail  站长通知邮箱（调用方已完成合法性校验）
+     * @return array{success:bool,message:string,record_id:int}
+     */
+    public function sendApplyNotify(FriendLink $link, string $toEmail): array
+    {
+        $email = trim($toEmail);
+        if ($email === '' || ! filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            return ['success' => false, 'message' => '通知邮箱配置不合法，无法发送新申请通知', 'record_id' => 0];
+        }
+
+        if (! $this->smtpmailAvailable()) {
+            return ['success' => false, 'message' => 'SMTP邮箱应用未安装或未启用，无法发送新申请通知', 'record_id' => 0];
+        }
+
+        $this->ensureTemplates();
+
+        if (! function_exists('smtpmail_send')) {
+            return ['success' => false, 'message' => 'SMTP邮箱应用未加载发信函数，请检查应用是否已启用', 'record_id' => 0];
+        }
+
+        $vars = [
+            'site_name' => (string) friendlink_config('site_name', '') ?: (string) config('app.name', 'CmsPro'),
+            'link_title' => (string) $link->title,
+            'link_url' => (string) $link->url,
+            'link_description' => (string) ($link->description ?? ''),
+            'contact_email' => (string) ($link->contact_email ?? ''),
+            'apply_note' => (string) ($link->apply_note ?? ''),
+        ];
+
+        try {
+            $result = smtpmail_send(self::TPL_APPLY_NOTIFY, $email, $vars, [
+                'queue' => false,
+                'source' => 'friendlink',
+                'operator' => 'system',
+            ]);
+
+            $success = (bool) ($result['success'] ?? false);
+
+            return [
+                'success' => $success,
+                'message' => $success
+                    ? '新申请通知已发送至 ' . $email
+                    : (string) ($result['message'] ?? '新申请通知发送失败'),
+                'record_id' => (int) ($result['record_id'] ?? 0),
+            ];
+        } catch (\Throwable $e) {
+            Log::error('[friendlink][mail] 新申请通知发送异常', [
+                'link_id' => $link->id,
+                'to' => $email,
+                'error' => $e->getMessage(),
+            ]);
+
+            return ['success' => false, 'message' => '新申请通知发送异常：' . $e->getMessage(), 'record_id' => 0];
+        }
     }
 
     /**
@@ -284,6 +352,31 @@ class FriendLinkMailService
                     ['name' => 'link_title', 'label' => '网站名称'],
                     ['name' => 'link_url', 'label' => '网站地址'],
                     ['name' => 'reason', 'label' => '失效原因'],
+                ],
+            ],
+            [
+                'code' => self::TPL_APPLY_NOTIFY,
+                'name' => '友情链接 · 新申请通知',
+                'category' => 'friendlink',
+                'subject' => '【{{site_name}}】收到新的友情链接申请，请及时审核',
+                'body_html' => $this->wrapHtml(
+                    '<h2 style="margin:0 0 16px;font-size:20px;color:#1f2329;">收到新的友情链接申请</h2>'
+                    . '<p style="margin:0 0 12px;">您的站点 {{site_name}} 收到一条新的友情链接申请，等待审核。</p>'
+                    . '<table cellpadding="0" cellspacing="0" style="margin:0 0 16px;font-size:14px;color:#4e5969;">'
+                    . '<tr><td style="padding:4px 12px 4px 0;color:#86909c;">网站名称</td><td>{{link_title}}</td></tr>'
+                    . '<tr><td style="padding:4px 12px 4px 0;color:#86909c;">网站地址</td><td><a href="{{link_url}}" style="color:#1e9fff;">{{link_url}}</a></td></tr>'
+                    . '<tr><td style="padding:4px 12px 4px 0;color:#86909c;">网站描述</td><td>{{link_description}}</td></tr>'
+                    . '<tr><td style="padding:4px 12px 4px 0;color:#86909c;">联系邮箱</td><td>{{contact_email}}</td></tr>'
+                    . '<tr><td style="padding:4px 12px 4px 0;color:#86909c;">申请时间</td><td>{{datetime}}</td></tr>'
+                    . '</table>'
+                    . '<p style="margin:0 0 8px;">请登录后台「友情链接 → 链接管理」进行审核。</p>'
+                ),
+                'body_text' => "收到新的友情链接申请\n\n您的站点 {{site_name}} 收到一条新的友情链接申请，等待审核。\n网站名称：{{link_title}}\n网站地址：{{link_url}}\n网站描述：{{link_description}}\n联系邮箱：{{contact_email}}\n申请时间：{{datetime}}\n\n请登录后台「友情链接 → 链接管理」进行审核。\n—— {{site_name}}",
+                'variables' => [
+                    ['name' => 'link_title', 'label' => '网站名称'],
+                    ['name' => 'link_url', 'label' => '网站地址'],
+                    ['name' => 'link_description', 'label' => '网站描述'],
+                    ['name' => 'contact_email', 'label' => '申请人联系邮箱'],
                 ],
             ],
         ];

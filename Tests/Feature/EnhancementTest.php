@@ -276,7 +276,7 @@ class EnhancementTest extends BaseTestCase
     }
 
     /**
-     * 开启邮件开关时自动创建三个友情链接模板
+     * 开启邮件开关时自动创建四个友情链接模板
      */
     public function test_enabling_mail_switch_creates_templates(): void
     {
@@ -292,6 +292,7 @@ class EnhancementTest extends BaseTestCase
 
         $codes = SmtpmailTemplate::orderBy('code')->pluck('code')->all();
         $this->assertSame([
+            FriendLinkMailService::TPL_APPLY_NOTIFY,
             FriendLinkMailService::TPL_APPROVED,
             FriendLinkMailService::TPL_REJECTED,
             FriendLinkMailService::TPL_INVALID,
@@ -312,7 +313,7 @@ class EnhancementTest extends BaseTestCase
         $created = $service->ensureTemplates();
 
         $this->assertSame([], $created, '模板已存在时不应重复创建');
-        $this->assertSame(3, SmtpmailTemplate::count());
+        $this->assertSame(4, SmtpmailTemplate::count());
         $this->assertSame(
             '用户自定义主题',
             SmtpmailTemplate::where('code', FriendLinkMailService::TPL_APPROVED)->value('subject'),
@@ -538,7 +539,7 @@ class EnhancementTest extends BaseTestCase
 
         // 未配置真实发信账号时必然失败，这里只关心模板是否被补齐
         $this->assertFalse($result['success']);
-        $this->assertSame(3, SmtpmailTemplate::count(), '发送前应补齐三个模板');
+        $this->assertSame(4, SmtpmailTemplate::count(), '发送前应补齐四个模板');
     }
 
     // ─────────────────────────────────────────────────────────
@@ -584,5 +585,133 @@ class EnhancementTest extends BaseTestCase
         $link->refresh();
         $this->assertSame(FriendLink::APPLY_REJECTED, $link->apply_status);
         $this->assertSame('未回链本站', $link->apply_note);
+    }
+
+    // ─────────────────────────────────────────────────────────
+    // 6. 新申请通知（发给站长）
+    // ─────────────────────────────────────────────────────────
+
+    /**
+     * 替换邮件服务为 mock，返回是否收到 sendApplyNotify 调用及其收件人
+     *
+     * @return \Mockery\MockInterface 断言用 mock
+     */
+    private function mockMailService(int $times, ?string $expectEmail = null): \Mockery\MockInterface
+    {
+        $mock = \Mockery::mock(FriendLinkMailService::class)->makePartial();
+        $expectation = $mock->shouldReceive('sendApplyNotify')
+            ->times($times)
+            ->andReturn(['success' => true, 'message' => 'ok', 'record_id' => 1]);
+        if ($expectEmail !== null) {
+            $expectation->with(\Mockery::type(FriendLink::class), $expectEmail);
+        }
+        $this->app->instance(FriendLinkMailService::class, $mock);
+
+        return $mock;
+    }
+
+    /**
+     * 前台申请数据（需审核场景）
+     */
+    private function applyPayload(): array
+    {
+        return [
+            'title' => '申请通知测试站点' . uniqid(),
+            'url' => 'https://apply-notify.example.com',
+            'contact_email' => 'applicant@example.com',
+        ];
+    }
+
+    /**
+     * 开启通知 + 需审核 + 合法邮箱 → 发送通知到配置邮箱
+     */
+    public function test_apply_notify_sent_when_enabled_and_need_review(): void
+    {
+        $this->setConfig('apply_need_review', '1');
+        $this->setConfig('apply_notify_enable', '1');
+        $this->setConfig('apply_notify_email', 'admin@example.com');
+
+        $this->mockMailService(1, 'admin@example.com');
+
+        $result = app(\App\Apps\Friendlink\Services\FriendLinkService::class)->applyLink($this->applyPayload());
+        $this->assertSame(0, $result['code']);
+    }
+
+    /**
+     * 关闭通知 → 不发送
+     */
+    public function test_apply_notify_not_sent_when_disabled(): void
+    {
+        $this->setConfig('apply_need_review', '1');
+        $this->setConfig('apply_notify_enable', '0');
+        $this->setConfig('apply_notify_email', 'admin@example.com');
+
+        $this->mockMailService(0);
+
+        app(\App\Apps\Friendlink\Services\FriendLinkService::class)->applyLink($this->applyPayload());
+    }
+
+    /**
+     * 开启通知但邮箱为空 → 不发送
+     */
+    public function test_apply_notify_not_sent_when_email_empty(): void
+    {
+        $this->setConfig('apply_need_review', '1');
+        $this->setConfig('apply_notify_enable', '1');
+        $this->setConfig('apply_notify_email', '');
+
+        $this->mockMailService(0);
+
+        app(\App\Apps\Friendlink\Services\FriendLinkService::class)->applyLink($this->applyPayload());
+    }
+
+    /**
+     * 开启通知但邮箱非法 → 不发送
+     */
+    public function test_apply_notify_not_sent_when_email_invalid(): void
+    {
+        $this->setConfig('apply_need_review', '1');
+        $this->setConfig('apply_notify_enable', '1');
+        $this->setConfig('apply_notify_email', 'not-an-email');
+
+        $this->mockMailService(0);
+
+        app(\App\Apps\Friendlink\Services\FriendLinkService::class)->applyLink($this->applyPayload());
+    }
+
+    /**
+     * 无需审核（直接通过）→ 不发送通知
+     */
+    public function test_apply_notify_not_sent_when_no_review(): void
+    {
+        $this->setConfig('apply_need_review', '0');
+        $this->setConfig('apply_notify_enable', '1');
+        $this->setConfig('apply_notify_email', 'admin@example.com');
+
+        $this->mockMailService(0);
+
+        app(\App\Apps\Friendlink\Services\FriendLinkService::class)->applyLink($this->applyPayload());
+    }
+
+    /**
+     * 设置页可读到新配置项，且可保存
+     */
+    public function test_apply_notify_settings_read_and_write(): void
+    {
+        $this->actingAs($this->admin, 'admin')
+            ->putJson('/admin/friendlink/api/settings', [
+                'default_status' => '1',
+                'apply_notify_enable' => 'on',
+                'apply_notify_email' => 'boss@example.com',
+            ])
+            ->assertOk()
+            ->assertJsonPath('code', 0);
+
+        $this->actingAs($this->admin, 'admin')
+            ->getJson('/admin/friendlink/api/settings')
+            ->assertOk()
+            ->assertJsonPath('code', 0)
+            ->assertJsonPath('data.apply_notify_enable', '1')
+            ->assertJsonPath('data.apply_notify_email', 'boss@example.com');
     }
 }
